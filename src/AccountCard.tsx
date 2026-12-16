@@ -9,15 +9,25 @@ const slot = W / 24
 
 export const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
 
-export function AccountCard({ f, zone, active }: { f: AccountRow; zone: Zone; active: boolean }) {
+export function AccountCard({
+  f,
+  zone,
+  active,
+  hideInactive,
+}: {
+  f: AccountRow
+  zone: Zone
+  active: boolean
+  hideInactive: boolean
+}) {
   const row = useLiveQuery(() => db.posts.get(f.key), [f.key])
   const activity = classify(f, row)
-  if (activity === 'empty') return null // no posts at all
+  const inactive = activity === 'inactive' || activity === 'empty'
+  if (inactive && hideInactive) return null
 
   const counts = bucketByHour(row?.posts ?? [], zone)
   const max = Math.max(...counts, 1)
   const total = row?.posts.length ?? 0
-  const inactive = activity === 'inactive'
   const latest = latestPost(row)
 
   let status = 'Queued'
@@ -72,8 +82,10 @@ export function AccountCard({ f, zone, active }: { f: AccountRow; zone: Zone; ac
       </svg>
       <footer className="muted">
         {total.toLocaleString()} posts · {status}
-        {inactive &&
-          ` · inactive since ${new Date(latest).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`}
+        {activity === 'empty'
+          ? ' · never posted'
+          : inactive &&
+            ` · inactive since ${new Date(latest).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`}
       </footer>
     </article>
   )

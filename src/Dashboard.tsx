@@ -52,6 +52,7 @@ function EtaLine({ requests, rate }: { requests: number; rate: RateInfo }) {
 export function Dashboard({ session, onLoggedOut }: { session: Session; onLoggedOut: () => void }) {
   const [tab, setTab] = useState<Tab>('followers')
   const [zone, setZone] = useState<Zone>('utc')
+  const [hideInactive, setHideInactive] = useState(() => localStorage.getItem('mfa.hideInactive') === '1')
   const [wait, setWait] = useState<WaitInfo | null>(null)
   const [state, setState] = useState<CrawlState>({ phase: 'starting', processed: 0, total: 0 })
   const [rate, setRate] = useState<RateInfo>(DEFAULT_RATE)
@@ -183,12 +184,24 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
             group={tab === 'followers' ? 'follower' : 'following'}
             noun={tab === 'followers' ? 'followers' : 'accounts I follow'}
           />
+          <label className="hide-inactive">
+            <input
+              type="checkbox"
+              checked={hideInactive}
+              onChange={(e) => {
+                setHideInactive(e.target.checked)
+                localStorage.setItem('mfa.hideInactive', e.target.checked ? '1' : '0')
+              }}
+            />{' '}
+            Hide inactive
+          </label>
           <section className="grid">
             {lists[tab].map((f) => (
               <AccountCard
                 key={f.key}
                 f={f}
                 zone={zone}
+                hideInactive={hideInactive}
                 active={state.phase === 'posts' && state.current === f.acct && !wait}
               />
             ))}

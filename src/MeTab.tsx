@@ -117,7 +117,7 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
       <section className="overall">
         <h2>Inactive accounts</h2>
         <p className="muted">
-          Inactive = last post 6+ months ago, or no posts at all. The percentage is out of accounts analysed so far.
+          Inactive = last post 12+ months ago, or no posts at all. The percentage is out of accounts analysed so far.
         </p>
         <table className="stats">
           <thead>
@@ -125,7 +125,7 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
               <th />
               <th>Total</th>
               <th>Inactive</th>
-              <th>Last post 6+ mo ago</th>
+              <th>Last post 12+ mo ago</th>
               <th>Never posted</th>
               <th>Active</th>
               <th>Not analysed yet</th>
