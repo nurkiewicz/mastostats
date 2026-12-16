@@ -34,9 +34,15 @@ function EtaLine({ requests, rate }: { requests: number; rate: RateInfo }) {
     return () => clearInterval(t)
   }, [])
   const eta = estimateEta(requests, rate, now)
+  const finishAt = new Date(now + eta.ms)
+  const sameDay = finishAt.toDateString() === new Date(now).toDateString()
+  const wall = sameDay
+    ? finishAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : finishAt.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })
   return (
     <div className="eta">
-      Estimated time left: <strong>~{formatDuration(eta.ms)}</strong> (about {requests.toLocaleString()} requests
+      Estimated time left: <strong>~{formatDuration(eta.ms)}</strong>, done around <strong>{wall}</strong> (about{' '}
+      {requests.toLocaleString()} requests
       {eta.pauses > 0 && `, incl. ${eta.pauses} rate-limit pause${eta.pauses > 1 ? 's' : ''} of up to 5 min`};{' '}
       {rate.remaining.toLocaleString()}/{rate.limit} requests left in the current window). Updated after every request.
     </div>
@@ -75,6 +81,12 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
       following: all.filter((a) => a.following).sort(byPopularity),
     }
   }, [accounts])
+
+  const me = useMemo(() => (accounts ?? []).find((a) => a.me), [accounts])
+  const tabLabel = (name: string, loaded: number, expected?: number) =>
+    expected !== undefined && expected !== loaded
+      ? `${name} (${loaded.toLocaleString()} / ${expected.toLocaleString()})`
+      : `${name} (${loaded.toLocaleString()})`
 
   const busy = state.phase !== 'done' && state.phase !== 'error'
   const stageName = state.stage ? STAGE_LABEL[state.stage] : ''
@@ -150,8 +162,8 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
       <nav className="tabs" role="tablist">
         {(
           [
-            ['followers', `Followers (${lists.followers.length.toLocaleString()})`],
-            ['following', `Following (${lists.following.length.toLocaleString()})`],
+            ['followers', tabLabel('Followers', lists.followers.length, me?.followersCount)],
+            ['following', tabLabel('Following', lists.following.length, me?.followingCount)],
             ['me', 'Me'],
           ] as const
         ).map(([id, label]) => (

@@ -41,6 +41,36 @@ export function estimateRequests(f: AccountRow, row?: PostsRow): number {
   return Math.max(1, backfill) + (stale && have > 0 ? 1 : 0)
 }
 
+const UNKNOWN_ACCOUNT_REQUESTS = 4 // a typical account: ~100 posts = 3 pages + the empty last page
+const LIST_PAGE_SIZE = 80
+
+/**
+ * Estimated API calls left for the whole analysis: posts of known accounts, pages of lists not loaded yet,
+ * and posts of accounts we know exist (from the follower/following counts) but haven't seen yet.
+ */
+export async function estimateAll(instance: string): Promise<number> {
+  const accounts = await db.accounts.where('instance').equals(instance).toArray()
+  const rows = await db.posts.bulkGet(accounts.map((a) => a.key))
+  let total = accounts.reduce((sum, a, i) => sum + estimateRequests(a, rows[i]), 0)
+
+  const me = accounts.find((a) => a.me)
+  if (!me) return total
+
+  for (const list of ['followers', 'following'] as const) {
+    const expected = list === 'followers' ? me.followersCount : me.followingCount
+    if (expected === undefined) continue
+    const meta = (await db.meta.get(listMetaKey(instance, list)))?.value as ListMeta | undefined
+    if (meta?.complete && Date.now() - meta.updatedAt < LIST_STALE_MS) continue
+
+    const known = accounts.filter((a) => a[FLAG[list]]).length
+    const resuming = !!meta && !meta.complete && !!meta.nextUrl
+    const missing = Math.max(0, expected - (resuming ? known : 0))
+    total += Math.max(1, Math.ceil(missing / LIST_PAGE_SIZE))
+    total += Math.max(0, expected - known) * UNKNOWN_ACCOUNT_REQUESTS
+  }
+  return total
+}
+
 const toRow = (instance: string, a: MastoAccount): Omit<AccountRow, 'follower' | 'following' | 'me'> => ({
   key: accountKey(instance, a.id),
   instance,
@@ -50,6 +80,7 @@ const toRow = (instance: string, a: MastoAccount): Omit<AccountRow, 'follower' |
   avatar: a.avatar_static || a.avatar,
   url: a.url,
   followersCount: a.followers_count,
+  followingCount: a.following_count,
   statusesCount: a.statuses_count,
   bot: a.bot,
 })
@@ -67,15 +98,12 @@ async function upsert(instance: string, accounts: MastoAccount[], stage: Stage) 
 export async function crawl(client: MastodonClient, instance: string, signal: AbortSignal, report: Report) {
   try {
     // Show an estimate from the cache right away, even if the first request is rate limited.
-    const cached = await db.accounts.where('instance').equals(instance).toArray()
-    if (cached.length) {
-      const rows = await db.posts.bulkGet(cached.map((f) => f.key))
-      report({ remainingRequests: cached.reduce((sum, f, i) => sum + estimateRequests(f, rows[i]), 0) })
-    }
+    report({ remainingRequests: await estimateAll(instance) })
 
     report({ phase: 'starting', stage: undefined, message: 'Verifying account…' })
     const me = (await client.get<MastoAccount>('/api/v1/accounts/verify_credentials')).data
     await upsert(instance, [me], 'me')
+    report({ remainingRequests: await estimateAll(instance) }) // now knows how many followers/following to expect
 
     await crawlList(client, instance, me.id, 'followers', report)
     await crawlPosts(client, instance, signal, report, 'followers')
@@ -120,6 +148,7 @@ async function crawlList(client: MastodonClient, instance: string, myId: string,
     })
     if (!next) break
     url = next
+    report({ remainingRequests: await estimateAll(instance) })
   }
 
   if (startedFromScratch) {
@@ -142,17 +171,15 @@ async function crawlList(client: MastodonClient, instance: string, myId: string,
 async function crawlPosts(client: MastodonClient, instance: string, signal: AbortSignal, report: Report, stage: Stage) {
   const all = await db.accounts.where('instance').equals(instance).toArray()
   const accounts = all.filter((a) => inStage(a, stage)).sort((a, b) => b.followersCount - a.followersCount)
-  const others = all.filter((a) => !inStage(a, stage)) // fetched in other stages; counted for the overall estimate
   const total = accounts.length
   let processed = 0
 
-  const rows = await db.posts.bulkGet([...accounts, ...others].map((f) => f.key))
+  const rows = await db.posts.bulkGet(accounts.map((f) => f.key))
   const est = accounts.map((f, i) => estimateRequests(f, rows[i]))
-  const othersEst = others.reduce((sum, f, i) => sum + estimateRequests(f, rows[total + i]), 0)
-  const suffix = new Array<number>(total + 1).fill(othersEst) // suffix[i] = requests needed from follower i on
+  // Everything outside this stage: other accounts, lists not loaded yet, accounts not discovered yet.
+  const othersEst = Math.max(0, (await estimateAll(instance)) - est.reduce((a, b) => a + b, 0))
+  const suffix = new Array<number>(total + 1).fill(othersEst) // suffix[i] = requests needed from account i on
   for (let i = total - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + est[i]
-  suffix[total] = othersEst
-
   report({ phase: 'posts', stage, current: undefined, message: undefined, processed: 0, total })
 
   for (const [i, f] of accounts.entries()) {

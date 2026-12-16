@@ -28,6 +28,7 @@ export interface MastoAccount {
   avatar_static: string
   url: string
   followers_count: number
+  following_count?: number
   statuses_count: number
   bot: boolean
 }

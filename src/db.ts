@@ -10,6 +10,7 @@ export interface AccountRow {
   avatar: string
   url: string
   followersCount: number
+  followingCount?: number // only known for me
   statusesCount?: number // absent in rows cached by older versions
   bot: boolean
   follower?: boolean // follows me
