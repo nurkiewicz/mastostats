@@ -28,12 +28,20 @@ export interface MastoAccount {
   avatar_static: string
   url: string
   followers_count: number
+  statuses_count: number
   bot: boolean
 }
 
 export interface MastoStatus {
   id: string
   created_at: string
+}
+
+export interface RateInfo {
+  limit: number
+  remaining: number
+  resetAt: number // epoch ms; 0 = unknown
+  avgLatencyMs: number
 }
 
 const MAX_WAIT_MS = 5 * 60 * 1000 // Mastodon rate limit windows are 5 minutes
@@ -57,12 +65,14 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
 export class MastodonClient {
   private origin: string
   private notBefore = 0
+  rate: RateInfo = { limit: 300, remaining: 300, resetAt: 0, avgLatencyMs: 500 }
 
   constructor(
     host: string,
     private token: string,
     private signal: AbortSignal,
     private onWait: (w: WaitInfo | null) => void,
+    private onRequest: (r: RateInfo) => void = () => {},
   ) {
     this.origin = originOf(host)
   }
@@ -89,6 +99,7 @@ export class MastodonClient {
       await this.wait(this.notBefore, 'Rate limit reached')
 
       let res: Response
+      const started = performance.now()
       try {
         res = await fetch(url, {
           headers: { Authorization: `Bearer ${this.token}` },
@@ -103,7 +114,8 @@ export class MastodonClient {
         continue
       }
 
-      this.noteRateLimit(res)
+      this.noteRateLimit(res, performance.now() - started)
+      this.onRequest({ ...this.rate }) // also on 429, so the estimate reflects the pause
 
       if (res.status === 429) {
         const reset = Date.parse(res.headers.get('X-RateLimit-Reset') ?? '')
@@ -132,9 +144,16 @@ export class MastodonClient {
     }
   }
 
-  private noteRateLimit(res: Response) {
+  private noteRateLimit(res: Response, latencyMs: number) {
     const remaining = Number(res.headers.get('X-RateLimit-Remaining'))
     const reset = Date.parse(res.headers.get('X-RateLimit-Reset') ?? '')
+    const limit = Number(res.headers.get('X-RateLimit-Limit'))
+    this.rate = {
+      limit: limit > 0 ? limit : this.rate.limit,
+      remaining: res.headers.get('X-RateLimit-Remaining') !== null ? remaining : this.rate.remaining,
+      resetAt: Number.isNaN(reset) ? this.rate.resetAt : reset,
+      avgLatencyMs: this.rate.avgLatencyMs * 0.8 + latencyMs * 0.2,
+    }
     if (res.headers.get('X-RateLimit-Remaining') !== null && remaining <= 1 && !Number.isNaN(reset)) {
       this.notBefore = Math.max(this.notBefore, reset + 1000)
     }

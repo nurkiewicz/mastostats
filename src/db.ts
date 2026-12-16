@@ -9,6 +9,7 @@ export interface FollowerRow {
   avatar: string
   url: string
   followersCount: number
+  statusesCount?: number // absent in rows cached by older versions
   bot: boolean
 }
 

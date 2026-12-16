@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { AbortedError, MastodonClient, type WaitInfo } from './api'
+import { AbortedError, MastodonClient, type RateInfo, type WaitInfo } from './api'
 import { discardSession, logout, type Session } from './auth'
 import { AuthExpiredError, crawl, type CrawlState } from './crawler'
 import { clearInstanceCache, db } from './db'
+import { estimateEta, formatDuration } from './eta'
 import { FollowerCard } from './FollowerCard'
 import type { Zone } from './hours'
 import { OverallChart } from './OverallChart'
@@ -19,15 +20,34 @@ function Countdown({ until }: { until: number }) {
   return <strong>{m > 0 ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${s}s`}</strong>
 }
 
+const DEFAULT_RATE: RateInfo = { limit: 300, remaining: 300, resetAt: 0, avgLatencyMs: 500 }
+
+function EtaLine({ requests, rate }: { requests: number; rate: RateInfo }) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [])
+  const eta = estimateEta(requests, rate, now)
+  return (
+    <div className="eta">
+      Estimated time left: <strong>~{formatDuration(eta.ms)}</strong> (about {requests.toLocaleString()} requests
+      {eta.pauses > 0 && `, incl. ${eta.pauses} rate-limit pause${eta.pauses > 1 ? 's' : ''} of up to 5 min`};{' '}
+      {rate.remaining.toLocaleString()}/{rate.limit} requests left in the current window). Updated after every request.
+    </div>
+  )
+}
+
 export function Dashboard({ session, onLoggedOut }: { session: Session; onLoggedOut: () => void }) {
   const [zone, setZone] = useState<Zone>('utc')
   const [wait, setWait] = useState<WaitInfo | null>(null)
   const [state, setState] = useState<CrawlState>({ phase: 'starting', processed: 0, total: 0 })
+  const [rate, setRate] = useState<RateInfo>(DEFAULT_RATE)
   const [runId, setRunId] = useState(0)
 
   useEffect(() => {
     const ac = new AbortController()
-    const client = new MastodonClient(session.host, session.token, ac.signal, setWait)
+    const client = new MastodonClient(session.host, session.token, ac.signal, setWait, setRate)
     crawl(client, session.host, ac.signal, (p) => setState((s) => ({ ...s, ...p }))).catch((e) => {
       if (e instanceof AuthExpiredError) {
         discardSession()
@@ -99,6 +119,13 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
           </>
         ) : (
           <>{state.message ?? 'Starting…'}</>
+        )}
+        {state.phase !== 'done' && state.phase !== 'error' && (
+          state.remainingRequests !== undefined ? (
+            <EtaLine requests={state.remainingRequests} rate={rate} />
+          ) : (
+            <div className="eta">Time estimate appears once the follower list has loaded.</div>
+          )
         )}
         {state.total > 0 && <progress max={state.total} value={state.processed} />}
       </div>

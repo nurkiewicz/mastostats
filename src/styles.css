@@ -29,5 +29,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .who .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat { display: flex; flex-direction: column; align-items: flex-end; }
 .card footer { margin-top: 4px; }
+.eta { margin-top: 4px; font-size: 13px; color: #4a4f5e; }
 .login { max-width: 360px; margin: 15vh auto; display: flex; flex-direction: column; gap: 10px; }
 .error-text { color: #b3261e; }
