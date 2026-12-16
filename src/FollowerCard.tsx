@@ -5,6 +5,7 @@ import { bucketByHour, HOURS, hourLabel, type Zone } from './hours'
 const W = 240
 const H = 56
 const slot = W / 24
+const INACTIVE_MS = 182 * 24 * 3600_000 // ~6 months
 
 const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
 
@@ -14,6 +15,12 @@ export function FollowerCard({ f, zone, active }: { f: FollowerRow; zone: Zone; 
   const max = Math.max(...counts, 1)
   const total = row?.posts.length ?? 0
 
+  // Known to have no posts: the profile says so, or the full fetch found none.
+  const empty = f.statusesCount === 0 || (row?.complete === true && total === 0 && !row.error)
+  if (empty) return null
+
+  const latest = row?.posts.reduce((m, p) => Math.max(m, p.t), 0) ?? 0
+  const inactive = latest > 0 && Date.now() - latest > INACTIVE_MS
   let status = 'Queued'
   if (row?.error) status = `Error: ${row.error}`
   else if (active) status = 'Fetching…'
@@ -21,7 +28,7 @@ export function FollowerCard({ f, zone, active }: { f: FollowerRow; zone: Zone; 
   else if (row) status = 'Partially fetched'
 
   return (
-    <article className="card">
+    <article className={inactive ? 'card inactive' : 'card'}>
       <header>
         <img
           src={safeUrl(f.avatar)}
@@ -66,6 +73,7 @@ export function FollowerCard({ f, zone, active }: { f: FollowerRow; zone: Zone; 
       </svg>
       <footer className="muted">
         {total.toLocaleString()} posts · {status}
+        {inactive && ` · inactive since ${new Date(latest).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`}
       </footer>
     </article>
   )

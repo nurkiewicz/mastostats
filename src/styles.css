@@ -22,6 +22,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .axis { font-size: 10px; fill: #6b7080; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 16px; }
 .card { content-visibility: auto; contain-intrinsic-size: 180px; }
+.card.inactive { opacity: 0.45; filter: grayscale(1); }
 .card header { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
 .card img { border-radius: 8px; background: #e3e5ea; object-fit: cover; }
 .who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
