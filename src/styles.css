@@ -31,5 +31,14 @@ button:disabled { opacity: 0.5; cursor: default; }
 .stat { display: flex; flex-direction: column; align-items: flex-end; }
 .card footer { margin-top: 4px; }
 .eta { margin-top: 4px; font-size: 13px; color: #4a4f5e; }
+.tabs { display: flex; gap: 4px; margin: 16px 0 12px; border-bottom: 1px solid #d5d8e0; }
+.tab { border: none; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 14px; }
+.tab.on { border-bottom-color: #6364ff; font-weight: 600; }
+.me { display: flex; flex-direction: column; gap: 12px; }
+.me-head { display: flex; gap: 14px; align-items: center; }
+.me-head img { border-radius: 10px; }
+table.stats { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.stats th, table.stats td { padding: 6px 8px; text-align: right; border-bottom: 1px solid #eceef3; }
+table.stats th:first-child { text-align: left; }
 .login { max-width: 360px; margin: 15vh auto; display: flex; flex-direction: column; gap: 10px; }
 .error-text { color: #b3261e; }

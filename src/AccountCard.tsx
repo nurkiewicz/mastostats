@@ -1,26 +1,25 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { db, type FollowerRow } from './db'
+import { classify, latestPost } from './activity'
+import { db, type AccountRow } from './db'
 import { bucketByHour, HOURS, hourLabel, type Zone } from './hours'
 
 const W = 240
 const H = 56
 const slot = W / 24
-const INACTIVE_MS = 182 * 24 * 3600_000 // ~6 months
 
-const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
+export const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
 
-export function FollowerCard({ f, zone, active }: { f: FollowerRow; zone: Zone; active: boolean }) {
+export function AccountCard({ f, zone, active }: { f: AccountRow; zone: Zone; active: boolean }) {
   const row = useLiveQuery(() => db.posts.get(f.key), [f.key])
+  const activity = classify(f, row)
+  if (activity === 'empty') return null // no posts at all
+
   const counts = bucketByHour(row?.posts ?? [], zone)
   const max = Math.max(...counts, 1)
   const total = row?.posts.length ?? 0
+  const inactive = activity === 'inactive'
+  const latest = latestPost(row)
 
-  // Known to have no posts: the profile says so, or the full fetch found none.
-  const empty = f.statusesCount === 0 || (row?.complete === true && total === 0 && !row.error)
-  if (empty) return null
-
-  const latest = row?.posts.reduce((m, p) => Math.max(m, p.t), 0) ?? 0
-  const inactive = latest > 0 && Date.now() - latest > INACTIVE_MS
   let status = 'Queued'
   if (row?.error) status = `Error: ${row.error}`
   else if (active) status = 'Fetching…'
@@ -73,7 +72,8 @@ export function FollowerCard({ f, zone, active }: { f: FollowerRow; zone: Zone; 
       </svg>
       <footer className="muted">
         {total.toLocaleString()} posts · {status}
-        {inactive && ` · inactive since ${new Date(latest).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`}
+        {inactive &&
+          ` · inactive since ${new Date(latest).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`}
       </footer>
     </article>
   )

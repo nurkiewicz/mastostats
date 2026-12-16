@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
-import { liveQuery } from 'dexie'
-import { db } from './db'
+import { useMemo } from 'react'
+import { db, type Post } from './db'
 import { bucketByHour, HOURS, hourLabel, type Zone } from './hours'
+import { useThrottledLive } from './useThrottledLive'
 
 const TOP_N = 8
 const COLORS = ['#6364ff', '#e4572e', '#17bebb', '#ffc914', '#76b041', '#c44dff', '#ff8fab', '#2e86ab']
 const OTHERS_COLOR = '#9aa0ad'
+
+type Group = 'follower' | 'following'
 
 interface Segment {
   label: string
@@ -17,51 +19,23 @@ interface Aggregate {
   segments: Segment[]
   totals: number[]
   totalPosts: number
-  followersWithData: number
+  accountsWithData: number
 }
 
-const EMPTY: Aggregate = { segments: [], totals: new Array(24).fill(0), totalPosts: 0, followersWithData: 0 }
+const EMPTY: Aggregate = { segments: [], totals: new Array(24).fill(0), totalPosts: 0, accountsWithData: 0 }
 
-/** Recomputes at most once per second so thousands of followers don't thrash the UI during a crawl. */
-function useAggregate(instance: string, zone: Zone): Aggregate {
-  const [agg, setAgg] = useState<Aggregate>(EMPTY)
+type Loaded = { name: string; posts: Post[] }[]
 
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let latest: { posts: Awaited<ReturnType<typeof loadAll>> } | undefined
-    let lastRun = 0
-
-    const run = () => {
-      timer = undefined
-      lastRun = Date.now()
-      if (latest) setAgg(aggregate(latest.posts, zone))
-    }
-
-    const sub = liveQuery(() => loadAll(instance)).subscribe((posts) => {
-      latest = { posts }
-      if (timer) return
-      const wait = Math.max(0, 1000 - (Date.now() - lastRun))
-      timer = setTimeout(run, wait)
-    })
-    return () => {
-      sub.unsubscribe()
-      if (timer) clearTimeout(timer)
-    }
-  }, [instance, zone])
-
-  return agg
-}
-
-async function loadAll(instance: string) {
-  const [rows, followers] = await Promise.all([
+async function loadGroup(instance: string, group: Group): Promise<Loaded> {
+  const [rows, accounts] = await Promise.all([
     db.posts.where('instance').equals(instance).toArray(),
-    db.followers.where('instance').equals(instance).toArray(),
+    db.accounts.where('instance').equals(instance).filter((a) => !!a[group]).toArray(),
   ])
-  const names = new Map(followers.map((f) => [f.key, f.acct]))
-  return rows.filter((r) => r.posts.length).map((r) => ({ name: names.get(r.key) ?? r.key, posts: r.posts }))
+  const names = new Map(accounts.map((a) => [a.key, a.acct]))
+  return rows.filter((r) => r.posts.length && names.has(r.key)).map((r) => ({ name: names.get(r.key)!, posts: r.posts }))
 }
 
-function aggregate(rows: Awaited<ReturnType<typeof loadAll>>, zone: Zone): Aggregate {
+function aggregate(rows: Loaded, zone: Zone): Aggregate {
   const per = rows
     .map((r) => ({ name: r.name, counts: bucketByHour(r.posts, zone), total: r.posts.length }))
     .sort((a, b) => b.total - a.total)
@@ -82,12 +56,7 @@ function aggregate(rows: Awaited<ReturnType<typeof loadAll>>, zone: Zone): Aggre
   if (per.length > TOP_N) {
     segments.push({ label: `Others (${per.length - TOP_N})`, color: OTHERS_COLOR, counts: others })
   }
-  return {
-    segments,
-    totals,
-    totalPosts: totals.reduce((a, b) => a + b, 0),
-    followersWithData: per.length,
-  }
+  return { segments, totals, totalPosts: totals.reduce((a, b) => a + b, 0), accountsWithData: per.length }
 }
 
 const W = 900
@@ -100,8 +69,20 @@ function niceMax(v: number) {
   return Math.ceil(v / mag) * mag
 }
 
-export function OverallChart({ instance, zone }: { instance: string; zone: Zone }) {
-  const agg = useAggregate(instance, zone)
+export function OverallChart({
+  instance,
+  zone,
+  group,
+  noun,
+}: {
+  instance: string
+  zone: Zone
+  group: Group
+  noun: string // "followers" / "accounts you follow"
+}) {
+  const loaded = useThrottledLive(() => loadGroup(instance, group), [instance, group])
+  const agg = useMemo(() => (loaded ? aggregate(loaded, zone) : EMPTY), [loaded, zone])
+
   const max = niceMax(Math.max(...agg.totals, 1))
   const plotW = W - M.left - M.right
   const plotH = H - M.top - M.bottom
@@ -116,11 +97,11 @@ export function OverallChart({ instance, zone }: { instance: string; zone: Zone 
   return (
     <section className="overall">
       <h2>
-        All followers: posts per hour ({zone === 'utc' ? 'UTC' : 'your local time'})
+        All {noun}: posts per hour ({zone === 'utc' ? 'UTC' : 'your local time'})
       </h2>
       <p className="muted">
-        {agg.totalPosts.toLocaleString()} posts from {agg.followersWithData.toLocaleString()} followers so far. Stacked
-        by the {TOP_N} most active followers.
+        {agg.totalPosts.toLocaleString()} posts from {agg.accountsWithData.toLocaleString()} accounts so far. Stacked
+        by the {TOP_N} most active.
       </p>
       <svg
         viewBox={`0 0 ${W} ${H + legendRows * 18 + 8}`}

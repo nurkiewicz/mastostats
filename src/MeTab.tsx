@@ -1,0 +1,150 @@
+import { useMemo } from 'react'
+import { classify, type Activity } from './activity'
+import { db } from './db'
+import { bucketByHour, HOURS, hourLabel, type Zone } from './hours'
+import { safeUrl } from './AccountCard'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useThrottledLive } from './useThrottledLive'
+
+type Group = 'follower' | 'following'
+type Counts = Record<Activity, number>
+
+async function loadStats(instance: string): Promise<Record<Group, Counts>> {
+  const [accounts, rows] = await Promise.all([
+    db.accounts.where('instance').equals(instance).toArray(),
+    db.posts.where('instance').equals(instance).toArray(),
+  ])
+  const byKey = new Map(rows.map((r) => [r.key, r]))
+  const now = Date.now()
+  const out = {} as Record<Group, Counts>
+  for (const g of ['follower', 'following'] as const) {
+    const c: Counts = { pending: 0, empty: 0, inactive: 0, active: 0 }
+    for (const a of accounts) if (a[g]) c[classify(a, byKey.get(a.key), now)]++
+    out[g] = c
+  }
+  return out
+}
+
+const pct = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1)}%` : '–')
+
+function StatsRow({ label, c }: { label: string; c: Counts }) {
+  const total = c.pending + c.empty + c.inactive + c.active
+  const analysed = total - c.pending
+  const inactiveAll = c.inactive + c.empty
+  return (
+    <tr>
+      <th scope="row">{label}</th>
+      <td>{total.toLocaleString()}</td>
+      <td>
+        <strong>{inactiveAll.toLocaleString()}</strong> <span className="muted">({pct(inactiveAll, analysed)})</span>
+      </td>
+      <td>{c.inactive.toLocaleString()}</td>
+      <td>{c.empty.toLocaleString()}</td>
+      <td>{c.active.toLocaleString()}</td>
+      <td>{c.pending.toLocaleString()}</td>
+    </tr>
+  )
+}
+
+const W = 900
+const H = 220
+const M = { top: 12, right: 12, bottom: 28, left: 44 }
+
+export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
+  const me = useLiveQuery(() => db.accounts.where('instance').equals(instance).filter((a) => !!a.me).first(), [instance])
+  const posts = useLiveQuery(() => (me ? db.posts.get(me.key) : undefined), [me?.key])
+  const stats = useThrottledLive(() => loadStats(instance), [instance])
+
+  const counts = useMemo(() => bucketByHour(posts?.posts ?? [], zone), [posts, zone])
+  const max = Math.max(...counts, 1)
+  const plotW = W - M.left - M.right
+  const plotH = H - M.top - M.bottom
+  const slot = plotW / 24
+  const y = (v: number) => M.top + plotH - (v / max) * plotH
+
+  return (
+    <div className="me">
+      {me && (
+        <section className="overall me-head">
+          <img src={safeUrl(me.avatar)} alt="" width={64} height={64} referrerPolicy="no-referrer" />
+          <div>
+            <a href={safeUrl(me.url)} target="_blank" rel="noopener noreferrer">
+              <strong>{me.displayName}</strong>
+            </a>
+            <div className="muted">@{me.acct}</div>
+            <div className="muted">
+              {me.followersCount.toLocaleString()} followers · {(me.statusesCount ?? 0).toLocaleString()} posts
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="overall">
+        <h2>My posts per hour ({zone === 'utc' ? 'UTC' : 'your local time'})</h2>
+        <p className="muted">
+          {(posts?.posts.length ?? 0).toLocaleString()} posts analysed{posts && !posts.complete && ' (still loading)'}.
+        </p>
+        <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg" role="img" aria-label="My posts per hour of day">
+          {[0, 0.5, 1].map((f) => (
+            <g key={f}>
+              <line x1={M.left} x2={W - M.right} y1={y(max * f)} y2={y(max * f)} stroke="#e3e5ea" />
+              <text x={M.left - 6} y={y(max * f) + 4} textAnchor="end" className="axis">
+                {Math.round(max * f)}
+              </text>
+            </g>
+          ))}
+          {HOURS.map((h) => (
+            <g key={h}>
+              <rect
+                x={M.left + h * slot + slot * 0.11}
+                y={y(counts[h])}
+                width={slot * 0.78}
+                height={y(0) - y(counts[h])}
+                fill="#6364ff"
+              >
+                <title>{`${hourLabel(h)}: ${counts[h]} posts`}</title>
+              </rect>
+              {h % 3 === 0 && (
+                <text x={M.left + h * slot + slot / 2} y={H - 10} textAnchor="middle" className="axis">
+                  {h}
+                </text>
+              )}
+            </g>
+          ))}
+        </svg>
+      </section>
+
+      <section className="overall">
+        <h2>Inactive accounts</h2>
+        <p className="muted">
+          Inactive = last post 6+ months ago, or no posts at all. The percentage is out of accounts analysed so far.
+        </p>
+        <table className="stats">
+          <thead>
+            <tr>
+              <th />
+              <th>Total</th>
+              <th>Inactive</th>
+              <th>Last post 6+ mo ago</th>
+              <th>Never posted</th>
+              <th>Active</th>
+              <th>Not analysed yet</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stats ? (
+              <>
+                <StatsRow label="Followers" c={stats.follower} />
+                <StatsRow label="Following" c={stats.following} />
+              </>
+            ) : (
+              <tr>
+                <td colSpan={7}>Loading…</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  )
+}

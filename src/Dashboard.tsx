@@ -1,13 +1,18 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AbortedError, MastodonClient, type RateInfo, type WaitInfo } from './api'
+import { AccountCard } from './AccountCard'
 import { discardSession, logout, type Session } from './auth'
-import { AuthExpiredError, crawl, type CrawlState } from './crawler'
+import { AuthExpiredError, crawl, type CrawlState, type Stage } from './crawler'
 import { clearInstanceCache, db } from './db'
 import { estimateEta, formatDuration } from './eta'
-import { FollowerCard } from './FollowerCard'
 import type { Zone } from './hours'
+import { MeTab } from './MeTab'
 import { OverallChart } from './OverallChart'
+
+type Tab = 'followers' | 'following' | 'me'
+
+const STAGE_LABEL: Record<Stage, string> = { followers: 'followers', following: 'following', me: 'my posts' }
 
 function Countdown({ until }: { until: number }) {
   const [now, setNow] = useState(Date.now())
@@ -39,6 +44,7 @@ function EtaLine({ requests, rate }: { requests: number; rate: RateInfo }) {
 }
 
 export function Dashboard({ session, onLoggedOut }: { session: Session; onLoggedOut: () => void }) {
+  const [tab, setTab] = useState<Tab>('followers')
   const [zone, setZone] = useState<Zone>('utc')
   const [wait, setWait] = useState<WaitInfo | null>(null)
   const [state, setState] = useState<CrawlState>({ phase: 'starting', processed: 0, total: 0 })
@@ -59,18 +65,24 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
     return () => ac.abort()
   }, [session, onLoggedOut, runId])
 
-  const followers = useLiveQuery(() => db.followers.where('instance').equals(session.host).toArray(), [session.host])
-  const sorted = useMemo(
-    () => (followers ?? []).slice().sort((a, b) => b.followersCount - a.followersCount),
-    [followers],
-  )
+  const accounts = useLiveQuery(() => db.accounts.where('instance').equals(session.host).toArray(), [session.host])
+  const lists = useMemo(() => {
+    const byPopularity = (a: { followersCount: number }, b: { followersCount: number }) =>
+      b.followersCount - a.followersCount
+    const all = accounts ?? []
+    return {
+      followers: all.filter((a) => a.follower).sort(byPopularity),
+      following: all.filter((a) => a.following).sort(byPopularity),
+    }
+  }, [accounts])
 
   const busy = state.phase !== 'done' && state.phase !== 'error'
+  const stageName = state.stage ? STAGE_LABEL[state.stage] : ''
 
   return (
     <div className="app">
       <header className="top">
-        <h1>Follower activity on {session.host}</h1>
+        <h1>Activity on {session.host}</h1>
         <div className="controls">
           <label>
             Hours in{' '}
@@ -111,33 +123,69 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
         ) : state.phase === 'error' ? (
           <>⚠️ {state.message}</>
         ) : state.phase === 'done' ? (
-          <>✅ All {state.total.toLocaleString()} followers fetched and cached.</>
+          <>✅ Everything is fetched and cached.</>
         ) : state.phase === 'posts' ? (
           <>
-            Fetching posts of <strong>@{state.current}</strong> ({state.processed.toLocaleString()} /{' '}
-            {state.total.toLocaleString()} followers done)
+            Fetching posts of {stageName}
+            {state.current && (
+              <>
+                : <strong>@{state.current}</strong>
+              </>
+            )}{' '}
+            ({state.processed.toLocaleString()} / {state.total.toLocaleString()} done)
           </>
         ) : (
           <>{state.message ?? 'Starting…'}</>
         )}
-        {state.phase !== 'done' && state.phase !== 'error' && (
-          state.remainingRequests !== undefined ? (
+        {state.phase !== 'done' &&
+          state.phase !== 'error' &&
+          (state.remainingRequests !== undefined ? (
             <EtaLine requests={state.remainingRequests} rate={rate} />
           ) : (
             <div className="eta">Time estimate appears once the follower list has loaded.</div>
-          )
-        )}
-        {state.total > 0 && <progress max={state.total} value={state.processed} />}
+          ))}
+        {state.phase === 'posts' && state.total > 0 && <progress max={state.total} value={state.processed} />}
       </div>
 
-      <OverallChart instance={session.host} zone={zone} />
-
-      <section className="grid">
-        {sorted.map((f) => (
-          <FollowerCard key={f.key} f={f} zone={zone} active={state.phase === 'posts' && state.current === f.acct && !wait} />
+      <nav className="tabs" role="tablist">
+        {(
+          [
+            ['followers', `Followers (${lists.followers.length.toLocaleString()})`],
+            ['following', `Following (${lists.following.length.toLocaleString()})`],
+            ['me', 'Me'],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'tab on' : 'tab'} onClick={() => setTab(id)}>
+            {label}
+          </button>
         ))}
-      </section>
-      {followers && sorted.length === 0 && <p className="muted">No followers loaded yet.</p>}
+      </nav>
+
+      {tab === 'me' ? (
+        <MeTab instance={session.host} zone={zone} />
+      ) : (
+        <>
+          <OverallChart
+            instance={session.host}
+            zone={zone}
+            group={tab === 'followers' ? 'follower' : 'following'}
+            noun={tab === 'followers' ? 'followers' : 'accounts I follow'}
+          />
+          <section className="grid">
+            {lists[tab].map((f) => (
+              <AccountCard
+                key={f.key}
+                f={f}
+                zone={zone}
+                active={state.phase === 'posts' && state.current === f.acct && !wait}
+              />
+            ))}
+          </section>
+          {accounts && lists[tab].length === 0 && (
+            <p className="muted">{busy ? 'Not loaded yet…' : 'Nobody here.'}</p>
+          )}
+        </>
+      )}
     </div>
   )
 }
