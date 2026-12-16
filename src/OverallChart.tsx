@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { db, type Post } from './db'
-import { bucketByHour, HOURS, hourLabel, type Zone } from './hours'
+import { db } from './db'
+import { HOURS, hourLabel, type Zone } from './hours'
 import { useThrottledLive } from './useThrottledLive'
 
 const TOP_N = 8
@@ -24,20 +24,22 @@ interface Aggregate {
 
 const EMPTY: Aggregate = { segments: [], totals: new Array(24).fill(0), totalPosts: 0, accountsWithData: 0 }
 
-type Loaded = { name: string; posts: Post[] }[]
+type Loaded = { name: string; utc: number[]; local: number[]; total: number }[]
 
 async function loadGroup(instance: string, group: Group): Promise<Loaded> {
   const [rows, accounts] = await Promise.all([
-    db.posts.where('instance').equals(instance).toArray(),
+    db.stats.where('instance').equals(instance).toArray(),
     db.accounts.where('instance').equals(instance).filter((a) => !!a[group]).toArray(),
   ])
   const names = new Map(accounts.map((a) => [a.key, a.acct]))
-  return rows.filter((r) => r.posts.length && names.has(r.key)).map((r) => ({ name: names.get(r.key)!, posts: r.posts }))
+  return rows
+    .filter((r) => r.count && names.has(r.key))
+    .map((r) => ({ name: names.get(r.key)!, utc: r.utc, local: r.local, total: r.count }))
 }
 
 function aggregate(rows: Loaded, zone: Zone): Aggregate {
   const per = rows
-    .map((r) => ({ name: r.name, counts: bucketByHour(r.posts, zone), total: r.posts.length }))
+    .map((r) => ({ name: r.name, counts: zone === 'utc' ? r.utc : r.local, total: r.total }))
     .sort((a, b) => b.total - a.total)
 
   const totals = new Array<number>(24).fill(0)

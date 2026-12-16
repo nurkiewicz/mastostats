@@ -1,7 +1,6 @@
-import { useMemo } from 'react'
 import { classify, type Activity } from './activity'
 import { db } from './db'
-import { bucketByHour, HOURS, hourLabel, type Zone } from './hours'
+import { HOURS, hourLabel, type Zone } from './hours'
 import { safeUrl } from './AccountCard'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useThrottledLive } from './useThrottledLive'
@@ -12,7 +11,7 @@ type Counts = Record<Activity, number>
 async function loadStats(instance: string): Promise<Record<Group, Counts>> {
   const [accounts, rows] = await Promise.all([
     db.accounts.where('instance').equals(instance).toArray(),
-    db.posts.where('instance').equals(instance).toArray(),
+    db.stats.where('instance').equals(instance).toArray(),
   ])
   const byKey = new Map(rows.map((r) => [r.key, r]))
   const now = Date.now()
@@ -52,10 +51,10 @@ const M = { top: 12, right: 12, bottom: 28, left: 44 }
 
 export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
   const me = useLiveQuery(() => db.accounts.where('instance').equals(instance).filter((a) => !!a.me).first(), [instance])
-  const posts = useLiveQuery(() => (me ? db.posts.get(me.key) : undefined), [me?.key])
+  const stats1 = useLiveQuery(() => (me ? db.stats.get(me.key) : undefined), [me?.key])
   const stats = useThrottledLive(() => loadStats(instance), [instance])
 
-  const counts = useMemo(() => bucketByHour(posts?.posts ?? [], zone), [posts, zone])
+  const counts = (zone === 'utc' ? stats1?.utc : stats1?.local) ?? new Array<number>(24).fill(0)
   const max = Math.max(...counts, 1)
   const plotW = W - M.left - M.right
   const plotH = H - M.top - M.bottom
@@ -82,7 +81,7 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
       <section className="overall">
         <h2>My posts per hour ({zone === 'utc' ? 'UTC' : 'your local time'})</h2>
         <p className="muted">
-          {(posts?.posts.length ?? 0).toLocaleString()} posts analysed{posts && !posts.complete && ' (still loading)'}.
+          {(stats1?.count ?? 0).toLocaleString()} posts analysed{stats1 && !stats1.complete && ' (still loading)'}.
         </p>
         <svg viewBox={`0 0 ${W} ${H}`} className="chart-svg" role="img" aria-label="My posts per hour of day">
           {[0, 0.5, 1].map((f) => (

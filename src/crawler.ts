@@ -7,13 +7,16 @@ import {
   type ListMeta,
   type ListName,
   type Post,
-  type PostsRow,
+  type StatsRow,
 } from './db'
+import { computeStats } from './hours'
 
 const MAX_POSTS = 600 // per account
 const PAGE_SIZE = 40
 const POSTS_STALE_MS = 6 * 3600_000
 const LIST_STALE_MS = 1 * 3600_000
+const UNKNOWN_ACCOUNT_REQUESTS = 4 // a typical account: ~100 posts = 3 pages + the empty last page
+const LIST_PAGE_SIZE = 80
 
 export type Stage = 'followers' | 'following' | 'me'
 
@@ -32,17 +35,17 @@ export class AuthExpiredError extends Error {}
 type Report = (s: Partial<CrawlState>) => void
 
 /** Estimated API calls still needed for one account (an upper bound: boosts count in statuses_count). */
-export function estimateRequests(f: AccountRow, row?: PostsRow): number {
-  const stale = !!row && Date.now() - row.refreshedAt > POSTS_STALE_MS
-  if (row?.complete) return stale ? 1 : 0
-  const have = row?.posts.length ?? 0
+export function estimateRequests(f: AccountRow, st?: StatsRow): number {
+  const stale = !!st && Date.now() - st.refreshedAt > POSTS_STALE_MS
+  if (st?.complete) return stale ? 1 : 0
+  const have = st?.count ?? 0
   const target = f.statusesCount === undefined ? 100 : Math.min(f.statusesCount, MAX_POSTS)
   const backfill = Math.ceil(Math.max(0, target - have) / PAGE_SIZE) + (target < MAX_POSTS ? 1 : 0) // +1: empty last page
   return Math.max(1, backfill) + (stale && have > 0 ? 1 : 0)
 }
 
-const UNKNOWN_ACCOUNT_REQUESTS = 4 // a typical account: ~100 posts = 3 pages + the empty last page
-const LIST_PAGE_SIZE = 80
+const FLAG = { followers: 'follower', following: 'following', me: 'me' } as const
+const inStage = (a: AccountRow, stage: Stage) => !!a[FLAG[stage]]
 
 /**
  * Estimated API calls left for the whole analysis: posts of known accounts, pages of lists not loaded yet,
@@ -50,8 +53,8 @@ const LIST_PAGE_SIZE = 80
  */
 export async function estimateAll(instance: string): Promise<number> {
   const accounts = await db.accounts.where('instance').equals(instance).toArray()
-  const rows = await db.posts.bulkGet(accounts.map((a) => a.key))
-  let total = accounts.reduce((sum, a, i) => sum + estimateRequests(a, rows[i]), 0)
+  const stats = await db.stats.bulkGet(accounts.map((a) => a.key))
+  let total = accounts.reduce((sum, a, i) => sum + estimateRequests(a, stats[i]), 0)
 
   const me = accounts.find((a) => a.me)
   if (!me) return total
@@ -84,9 +87,6 @@ const toRow = (instance: string, a: MastoAccount): Omit<AccountRow, 'follower' |
   statusesCount: a.statuses_count,
   bot: a.bot,
 })
-
-const FLAG = { followers: 'follower', following: 'following', me: 'me' } as const
-const inStage = (a: AccountRow, stage: Stage) => !!a[FLAG[stage]]
 
 /** Inserts or updates accounts, keeping the flags that other lists already set on them. */
 async function upsert(instance: string, accounts: MastoAccount[], stage: Stage) {
@@ -130,7 +130,7 @@ async function crawlList(client: MastodonClient, instance: string, myId: string,
   } else if (meta?.complete && Date.now() - meta.updatedAt < LIST_STALE_MS) {
     return
   } else {
-    url = `/api/v1/accounts/${myId}/${list}?limit=80`
+    url = `/api/v1/accounts/${myId}/${list}?limit=${LIST_PAGE_SIZE}`
     startedFromScratch = true
   }
 
@@ -161,6 +161,7 @@ async function crawlList(client: MastodonClient, instance: string, myId: string,
       if (!updated.follower && !updated.following && !updated.me) {
         await db.accounts.delete(a.key)
         await db.posts.delete(a.key)
+        await db.stats.delete(a.key)
       } else {
         await db.accounts.put(updated)
       }
@@ -174,20 +175,23 @@ async function crawlPosts(client: MastodonClient, instance: string, signal: Abor
   const total = accounts.length
   let processed = 0
 
-  const rows = await db.posts.bulkGet(accounts.map((f) => f.key))
-  const est = accounts.map((f, i) => estimateRequests(f, rows[i]))
+  // Only the small stats rows are read here; the raw posts are loaded just for accounts that need fetching.
+  const stats = await db.stats.bulkGet(accounts.map((f) => f.key))
+  const est = accounts.map((f, i) => estimateRequests(f, stats[i]))
   // Everything outside this stage: other accounts, lists not loaded yet, accounts not discovered yet.
   const othersEst = Math.max(0, (await estimateAll(instance)) - est.reduce((a, b) => a + b, 0))
   const suffix = new Array<number>(total + 1).fill(othersEst) // suffix[i] = requests needed from account i on
   for (let i = total - 1; i >= 0; i--) suffix[i] = suffix[i + 1] + est[i]
+
   report({ phase: 'posts', stage, current: undefined, message: undefined, processed: 0, total })
 
   for (const [i, f] of accounts.entries()) {
     if (signal.aborted) throw new AbortedError()
-    const existing = await db.posts.get(f.key)
+    const existing = stats[i]
     const stale = !existing || Date.now() - existing.refreshedAt > POSTS_STALE_MS
     if (existing?.complete && !stale) {
-      report({ processed: ++processed, total })
+      processed++
+      if (processed % 50 === 0) report({ processed, total })
       continue
     }
     report({ phase: 'posts', stage, message: undefined, current: f.acct, processed, total, remainingRequests: suffix[i] })
@@ -198,17 +202,18 @@ async function crawlPosts(client: MastodonClient, instance: string, signal: Abor
     } catch (e) {
       if (e instanceof AbortedError) throw e
       if (e instanceof ApiError && e.status === 401) throw e
-      const row = (await db.posts.get(f.key)) ?? emptyRow(instance, f.key)
-      await db.posts.put({ ...row, error: (e as Error).message })
+      const st = (await db.stats.get(f.key)) ?? emptyStats(instance, f.key)
+      await db.stats.put({ ...st, error: (e as Error).message })
     }
     report({ processed: ++processed, total, remainingRequests: suffix[i + 1] })
   }
+  report({ processed, total })
 }
 
-const emptyRow = (instance: string, key: string): PostsRow => ({
+const emptyStats = (instance: string, key: string): StatsRow => ({
   key,
   instance,
-  posts: [],
+  ...computeStats([]),
   complete: false,
   refreshedAt: Date.now(),
 })
@@ -217,48 +222,53 @@ async function crawlAccountPosts(
   client: MastodonClient,
   instance: string,
   f: AccountRow,
-  existing: PostsRow | undefined,
+  existing: StatsRow | undefined,
   onRemaining: (own: number) => void,
 ) {
-  let row: PostsRow = existing ?? emptyRow(instance, f.key)
-  row = { ...row, error: undefined }
+  let st: StatsRow = { ...(existing ?? emptyStats(instance, f.key)), error: undefined }
+  let posts: Post[] = (await db.posts.get(f.key))?.posts ?? []
   const base = `/api/v1/accounts/${f.id}/statuses?limit=${PAGE_SIZE}&exclude_reblogs=true`
-  const known = new Set(row.posts.map((p) => p.id))
+  const known = new Set(posts.map((p) => p.id))
 
   const merge = (page: MastoStatus[]) => {
     const fresh: Post[] = page.filter((s) => !known.has(s.id)).map((s) => ({ id: s.id, t: Date.parse(s.created_at) }))
     fresh.forEach((p) => known.add(p.id))
-    if (fresh.length) row = { ...row, posts: row.posts.concat(fresh) }
+    if (fresh.length) posts = posts.concat(fresh)
     return fresh.length
   }
 
+  const save = async () => {
+    st = { ...st, ...computeStats(posts) }
+    await db.transaction('rw', db.posts, db.stats, async () => {
+      await db.posts.put({ key: f.key, instance, posts })
+      await db.stats.put(st) // UI updates live after every page
+    })
+    onRemaining(estimateRequests(f, st))
+  }
+
   // 1. Pick up new posts since the last visit (newest first, stop once we reach known ones).
-  if (existing && existing.posts.length) {
+  if (posts.length) {
     let maxId: string | undefined
     for (let pages = 0; pages < 10; pages++) {
       const { data } = await client.get<MastoStatus[]>(base + (maxId ? `&max_id=${maxId}` : ''))
       if (!data.length) break
       const added = merge(data)
-      await db.posts.put(row)
-      onRemaining(estimateRequests(f, row))
+      await save()
       if (added < data.length) break
       maxId = data[data.length - 1].id
     }
-    row = { ...row, refreshedAt: Date.now() }
-    await db.posts.put(row)
-  } else {
-    row = { ...row, refreshedAt: Date.now() }
   }
+  st = { ...st, refreshedAt: Date.now() }
+  await save()
 
   // 2. Continue the backfill into the past from the persisted cursor.
-  while (!row.complete) {
-    const { data } = await client.get<MastoStatus[]>(base + (row.oldestId ? `&max_id=${row.oldestId}` : ''))
+  while (!st.complete) {
+    const { data } = await client.get<MastoStatus[]>(base + (st.oldestId ? `&max_id=${st.oldestId}` : ''))
     if (data.length) {
       merge(data)
-      row = { ...row, oldestId: data[data.length - 1].id }
+      st = { ...st, oldestId: data[data.length - 1].id }
     }
-    if (!data.length || row.posts.length >= MAX_POSTS) row = { ...row, complete: true }
-    await db.posts.put(row) // UI updates live after every page
-    onRemaining(estimateRequests(f, row))
+    if (!data.length || posts.length >= MAX_POSTS) st = { ...st, complete: true }
+    await save()
   }
 }

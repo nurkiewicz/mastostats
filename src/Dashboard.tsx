@@ -9,6 +9,7 @@ import { estimateEta, formatDuration } from './eta'
 import type { Zone } from './hours'
 import { MeTab } from './MeTab'
 import { OverallChart } from './OverallChart'
+import { useThrottledLive } from './useThrottledLive'
 
 type Tab = 'followers' | 'following' | 'me'
 
@@ -61,17 +62,42 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
   useEffect(() => {
     const ac = new AbortController()
     const client = new MastodonClient(session.host, session.token, ac.signal, setWait, setRate)
-    crawl(client, session.host, ac.signal, (p) => setState((s) => ({ ...s, ...p }))).catch((e) => {
+
+    // Progress is reported very often (thousands of times for a cached run); render at most every 250 ms.
+    let buffer: Partial<CrawlState> = {}
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const flush = () => {
+      timer = undefined
+      const b = buffer
+      buffer = {}
+      setState((s) => ({ ...s, ...b }))
+    }
+    const report = (p: Partial<CrawlState>) => {
+      Object.assign(buffer, p)
+      if (p.phase === 'done' || p.phase === 'error') {
+        clearTimeout(timer)
+        flush()
+      } else if (!timer) {
+        timer = setTimeout(flush, 250)
+      }
+    }
+
+    crawl(client, session.host, ac.signal, report).catch((e) => {
       if (e instanceof AuthExpiredError) {
         discardSession()
         onLoggedOut()
       } else if (!(e instanceof AbortedError)) {
-        setState((s) => ({ ...s, phase: 'error', message: (e as Error).message }))
+        report({ phase: 'error', message: (e as Error).message })
       }
     })
-    return () => ac.abort()
+    return () => {
+      ac.abort()
+      clearTimeout(timer)
+    }
   }, [session, onLoggedOut, runId])
 
+  const statsRows = useThrottledLive(() => db.stats.where('instance').equals(session.host).toArray(), [session.host], 700)
+  const statsByKey = useMemo(() => new Map((statsRows ?? []).map((s) => [s.key, s])), [statsRows])
   const accounts = useLiveQuery(() => db.accounts.where('instance').equals(session.host).toArray(), [session.host])
   const lists = useMemo(() => {
     const byPopularity = (a: { followersCount: number }, b: { followersCount: number }) =>
@@ -200,6 +226,7 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
               <AccountCard
                 key={f.key}
                 f={f}
+                stats={statsByKey.get(f.key)}
                 zone={zone}
                 hideInactive={hideInactive}
                 active={state.phase === 'posts' && state.current === f.acct && !wait}

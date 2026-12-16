@@ -14,3 +14,12 @@ export function bucketByHour(posts: Post[], zone: Zone): number[] {
 }
 
 export const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`
+
+export function computeStats(posts: Post[]) {
+  return {
+    count: posts.length,
+    latest: posts.reduce((m, p) => Math.max(m, p.t), 0),
+    utc: bucketByHour(posts, 'utc'),
+    local: bucketByHour(posts, 'local'), // in the time zone of this browser
+  }
+}

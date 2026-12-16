@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { computeStats } from './hours'
 
 /** One Mastodon account. Shared by every list, so someone you follow who also follows you is stored once. */
 export interface AccountRow {
@@ -26,7 +27,17 @@ export interface Post {
 export interface PostsRow {
   key: string // same as AccountRow.key
   instance: string
-  posts: Post[]
+  posts: Post[] // large; only the crawler reads this
+}
+
+/** Small per-account summary, so the UI and the resume logic never have to load the raw posts. */
+export interface StatsRow {
+  key: string
+  instance: string
+  count: number
+  latest: number // epoch ms of the newest known post, 0 if none
+  utc: number[] // posts per hour of day, 24 buckets
+  local: number[]
   oldestId?: string // cursor for continuing the backfill after a reload
   complete: boolean
   refreshedAt: number
@@ -47,6 +58,7 @@ export interface ListMeta {
 class AppDb extends Dexie {
   accounts!: EntityTable<AccountRow, 'key'>
   posts!: EntityTable<PostsRow, 'key'>
+  stats!: EntityTable<StatsRow, 'key'>
   meta!: EntityTable<MetaRow, 'key'>
 
   constructor() {
@@ -64,6 +76,23 @@ class AppDb extends Dexie {
         await tx.table('accounts').bulkPut(old.map((r) => ({ ...r, follower: true })))
       })
     this.version(3).stores({ followers: null })
+    // v4: split small summaries out of the big posts rows.
+    this.version(4)
+      .stores({ stats: 'key, instance' })
+      .upgrade(async (tx) => {
+        const rows = await tx.table('posts').toArray()
+        await tx.table('stats').bulkPut(
+          rows.map((r) => ({
+            key: r.key,
+            instance: r.instance,
+            ...computeStats(r.posts),
+            oldestId: r.oldestId,
+            complete: !!r.complete,
+            refreshedAt: r.refreshedAt ?? 0,
+            error: r.error,
+          })),
+        )
+      })
   }
 }
 
@@ -76,9 +105,10 @@ export type ListName = 'followers' | 'following'
 export const listMetaKey = (instance: string, list: ListName) => `${instance}|${list}`
 
 export async function clearInstanceCache(instance: string) {
-  await db.transaction('rw', db.accounts, db.posts, db.meta, async () => {
+  await db.transaction('rw', [db.accounts, db.posts, db.stats, db.meta], async () => {
     await db.accounts.where('instance').equals(instance).delete()
     await db.posts.where('instance').equals(instance).delete()
+    await db.stats.where('instance').equals(instance).delete()
     await db.meta.bulkDelete([listMetaKey(instance, 'followers'), listMetaKey(instance, 'following')])
   })
 }

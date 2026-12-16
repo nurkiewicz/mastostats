@@ -1,7 +1,7 @@
-import { useLiveQuery } from 'dexie-react-hooks'
-import { classify, latestPost } from './activity'
-import { db, type AccountRow } from './db'
-import { bucketByHour, HOURS, hourLabel, type Zone } from './hours'
+import { memo } from 'react'
+import { classify } from './activity'
+import type { AccountRow, StatsRow } from './db'
+import { HOURS, hourLabel, type Zone } from './hours'
 
 const W = 240
 const H = 56
@@ -9,32 +9,28 @@ const slot = W / 24
 
 export const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
 
-export function AccountCard({
-  f,
-  zone,
-  active,
-  hideInactive,
-}: {
+interface Props {
   f: AccountRow
+  stats?: StatsRow
   zone: Zone
   active: boolean
   hideInactive: boolean
-}) {
-  const row = useLiveQuery(() => db.posts.get(f.key), [f.key])
-  const activity = classify(f, row)
+}
+
+function AccountCardImpl({ f, stats, zone, active, hideInactive }: Props) {
+  const activity = classify(f, stats)
   const inactive = activity === 'inactive' || activity === 'empty'
   if (inactive && hideInactive) return null
 
-  const counts = bucketByHour(row?.posts ?? [], zone)
+  const counts = (zone === 'utc' ? stats?.utc : stats?.local) ?? new Array<number>(24).fill(0)
   const max = Math.max(...counts, 1)
-  const total = row?.posts.length ?? 0
-  const latest = latestPost(row)
+  const total = stats?.count ?? 0
 
   let status = 'Queued'
-  if (row?.error) status = `Error: ${row.error}`
+  if (stats?.error) status = `Error: ${stats.error}`
   else if (active) status = 'Fetching…'
-  else if (row?.complete) status = 'Done'
-  else if (row) status = 'Partially fetched'
+  else if (stats?.complete) status = 'Done'
+  else if (stats) status = 'Partially fetched'
 
   return (
     <article className={inactive ? 'card inactive' : 'card'}>
@@ -85,8 +81,26 @@ export function AccountCard({
         {activity === 'empty'
           ? ' · never posted'
           : inactive &&
-            ` · inactive since ${new Date(latest).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`}
+            ` · inactive since ${new Date(stats?.latest ?? 0).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}`}
       </footer>
     </article>
   )
 }
+
+// Cards only re-render when something they display changed (the live query hands out fresh objects every time).
+export const AccountCard = memo(
+  AccountCardImpl,
+  (a, b) =>
+    a.zone === b.zone &&
+    a.active === b.active &&
+    a.hideInactive === b.hideInactive &&
+    a.f.key === b.f.key &&
+    a.f.followersCount === b.f.followersCount &&
+    a.f.displayName === b.f.displayName &&
+    a.f.avatar === b.f.avatar &&
+    a.f.statusesCount === b.f.statusesCount &&
+    a.stats?.count === b.stats?.count &&
+    a.stats?.latest === b.stats?.latest &&
+    a.stats?.complete === b.stats?.complete &&
+    a.stats?.error === b.stats?.error,
+)
