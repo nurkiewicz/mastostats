@@ -84,7 +84,7 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
 
   const me = useMemo(() => (accounts ?? []).find((a) => a.me), [accounts])
   const tabLabel = (name: string, loaded: number, expected?: number) =>
-    expected !== undefined && expected !== loaded
+    expected !== undefined && loaded < expected
       ? `${name} (${loaded.toLocaleString()} / ${expected.toLocaleString()})`
       : `${name} (${loaded.toLocaleString()})`
 
