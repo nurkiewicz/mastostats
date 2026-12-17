@@ -239,7 +239,7 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
           )}
         </>
       )}
-      <StorageInfo />
+      <StorageInfo refreshKey={runId} />
     </div>
   )
 }
