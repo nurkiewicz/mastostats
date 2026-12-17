@@ -1,7 +1,7 @@
 import { classify, type Activity } from './activity'
 import { db } from './db'
 import { HOURS, hourLabel, type Zone } from './hours'
-import { safeUrl } from './AccountCard'
+import { homeProfileUrl, safeUrl } from './AccountCard'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useThrottledLive } from './useThrottledLive'
 
@@ -67,7 +67,7 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
         <section className="overall me-head">
           <img src={safeUrl(me.avatar)} alt="" width={64} height={64} referrerPolicy="no-referrer" />
           <div>
-            <a href={safeUrl(me.url)} target="_blank" rel="noopener noreferrer">
+            <a href={homeProfileUrl(me.instance, me.acct)} target="_blank" rel="noopener noreferrer">
               <strong>{me.displayName}</strong>
             </a>
             <div className="muted">@{me.acct}</div>

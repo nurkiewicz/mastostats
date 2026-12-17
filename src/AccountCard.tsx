@@ -9,6 +9,9 @@ const slot = W / 24
 
 export const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
 
+/** Profile link on the logged-in server, which resolves remote accounts as @user@domain. */
+export const homeProfileUrl = (instance: string, acct: string) => `https://${instance}/@${acct}`
+
 interface Props {
   f: AccountRow
   stats?: StatsRow
@@ -44,7 +47,7 @@ function AccountCardImpl({ f, stats, zone, active, hideInactive }: Props) {
           referrerPolicy="no-referrer"
         />
         <div className="who">
-          <a href={safeUrl(f.url)} target="_blank" rel="noopener noreferrer">
+          <a href={homeProfileUrl(f.instance, f.acct)} target="_blank" rel="noopener noreferrer">
             {f.displayName}
           </a>
           <span className="muted">@{f.acct}</span>
