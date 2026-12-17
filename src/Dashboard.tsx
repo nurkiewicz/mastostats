@@ -9,6 +9,7 @@ import { estimateEta, formatDuration } from './eta'
 import type { Zone } from './hours'
 import { MeTab } from './MeTab'
 import { OverallChart } from './OverallChart'
+import { StorageInfo } from './StorageInfo'
 import { useThrottledLive } from './useThrottledLive'
 
 type Tab = 'followers' | 'following' | 'me'
@@ -238,6 +239,7 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
           )}
         </>
       )}
+      <StorageInfo />
     </div>
   )
 }

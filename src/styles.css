@@ -44,3 +44,4 @@ table.stats th, table.stats td { padding: 6px 8px; text-align: right; border-bot
 table.stats th:first-child { text-align: left; }
 .login { max-width: 360px; margin: 15vh auto; display: flex; flex-direction: column; gap: 10px; }
 .error-text { color: #b3261e; }
+.storage { margin: 32px 0 16px; font-size: 13px; text-align: center; }
