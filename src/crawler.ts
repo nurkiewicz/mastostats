@@ -11,7 +11,7 @@ import {
 } from './db'
 import { computeStats } from './hours'
 
-const MAX_POSTS = 600 // per account
+const MAX_POSTS = 1000 // per account
 const PAGE_SIZE = 40
 const POSTS_STALE_MS = 24 * 3600_000
 const LIST_STALE_MS = 1 * 3600_000
