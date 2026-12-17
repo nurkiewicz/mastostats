@@ -20,7 +20,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .overall h2 { font-size: 16px; margin: 0 0 4px; }
 .chart-svg { width: 100%; height: auto; display: block; }
 .axis { font-size: 10px; fill: #6b7080; }
-.hide-inactive { display: block; margin-top: 16px; font-size: 14px; }
+.hide-inactive { white-space: nowrap; }
 .hide-inactive input { padding: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 16px; }
 .card { content-visibility: auto; contain-intrinsic-size: 180px; }

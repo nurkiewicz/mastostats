@@ -130,6 +130,17 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
               <option value="local">my local time</option>
             </select>
           </label>
+          <label className="hide-inactive">
+            <input
+              type="checkbox"
+              checked={hideInactive}
+              onChange={(e) => {
+                setHideInactive(e.target.checked)
+                localStorage.setItem('mfa.hideInactive', e.target.checked ? '1' : '0')
+              }}
+            />{' '}
+            Hide inactive
+          </label>
           <button onClick={() => setRunId((n) => n + 1)} disabled={busy}>
             Refresh
           </button>
@@ -210,17 +221,6 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
             group={tab === 'followers' ? 'follower' : 'following'}
             noun={tab === 'followers' ? 'followers' : 'accounts I follow'}
           />
-          <label className="hide-inactive">
-            <input
-              type="checkbox"
-              checked={hideInactive}
-              onChange={(e) => {
-                setHideInactive(e.target.checked)
-                localStorage.setItem('mfa.hideInactive', e.target.checked ? '1' : '0')
-              }}
-            />{' '}
-            Hide inactive
-          </label>
           <section className="grid">
             {lists[tab].map((f) => (
               <AccountCard
