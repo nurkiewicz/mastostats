@@ -13,7 +13,7 @@ import { computeStats } from './hours'
 
 const MAX_POSTS = 600 // per account
 const PAGE_SIZE = 40
-const POSTS_STALE_MS = 6 * 3600_000
+const POSTS_STALE_MS = 24 * 3600_000
 const LIST_STALE_MS = 1 * 3600_000
 const UNKNOWN_ACCOUNT_REQUESTS = 4 // a typical account: ~100 posts = 3 pages + the empty last page
 const LIST_PAGE_SIZE = 80
