@@ -23,3 +23,35 @@ jobs:
           name: site
           path: dist/
           if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    concurrency: deploy-nurkiewicz-com
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+          path: dist
+      - uses: actions/checkout@v4
+        with:
+          repository: nurkiewicz/nurkiewicz.com
+          ref: master
+          token: ${{ secrets.NURKIEWICZ_COM_TOKEN }}
+          path: site-repo
+      - name: Copy build to docs/mastostats and push
+        working-directory: site-repo
+        run: |
+          rm -rf docs/mastostats
+          mkdir -p docs/mastostats
+          cp -R ../dist/. docs/mastostats/
+          git add -A docs/mastostats
+          if git diff --cached --quiet; then
+            echo "No changes to deploy"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update mastostats to ${GITHUB_SHA::7}"
+          git pull --rebase origin master
+          git push origin HEAD:master
