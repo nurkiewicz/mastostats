@@ -81,6 +81,7 @@ function AccountCardImpl({ f, stats, zone, active, hideInactive }: Props) {
       </svg>
       <footer className="muted">
         {total.toLocaleString()} posts · {status}
+        {f.lostAt && !f.follower && ` · unfollowed ${new Date(f.lostAt).toLocaleDateString()}`}
         {activity === 'empty'
           ? ' · never posted'
           : inactive &&
@@ -102,6 +103,8 @@ export const AccountCard = memo(
     a.f.displayName === b.f.displayName &&
     a.f.avatar === b.f.avatar &&
     a.f.statusesCount === b.f.statusesCount &&
+    a.f.lostAt === b.f.lostAt &&
+    a.f.follower === b.f.follower &&
     a.stats?.count === b.stats?.count &&
     a.stats?.latest === b.stats?.latest &&
     a.stats?.complete === b.stats?.complete &&

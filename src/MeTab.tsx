@@ -1,7 +1,7 @@
 import { classify, type Activity } from './activity'
 import { db } from './db'
 import { HOURS, hourLabel, type Zone } from './hours'
-import { homeProfileUrl, safeUrl } from './AccountCard'
+import { AccountCard, homeProfileUrl, safeUrl } from './AccountCard'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useThrottledLive } from './useThrottledLive'
 
@@ -53,6 +53,21 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
   const me = useLiveQuery(() => db.accounts.where('instance').equals(instance).filter((a) => !!a.me).first(), [instance])
   const stats1 = useLiveQuery(() => (me ? db.stats.get(me.key) : undefined), [me?.key])
   const stats = useThrottledLive(() => loadStats(instance), [instance])
+
+  const unfollowed = useLiveQuery(
+    async () => {
+      const rows = await db.accounts
+        .where('instance')
+        .equals(instance)
+        .filter((a) => !a.follower && !!a.lostAt)
+        .toArray()
+      rows.sort((a, b) => (b.lostAt ?? 0) - (a.lostAt ?? 0))
+      const recent = rows.slice(0, 50)
+      const st = await db.stats.bulkGet(recent.map((a) => a.key))
+      return recent.map((a, i) => ({ a, st: st[i] }))
+    },
+    [instance],
+  )
 
   const counts = (zone === 'utc' ? stats1?.utc : stats1?.local) ?? new Array<number>(24).fill(0)
   const max = Math.max(...counts, 1)
@@ -144,6 +159,18 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
           </tbody>
         </table>
       </section>
+
+      {!!unfollowed?.length && (
+        <section className="overall">
+          <h2>Recently unfollowed me</h2>
+          <p className="muted">Detected when the followers list is refreshed; most recent first (up to 50).</p>
+          <div className="grid">
+            {unfollowed.map(({ a, st }) => (
+              <AccountCard key={a.key} f={a} stats={st} zone={zone} hideInactive={false} active={false} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   )
 }

@@ -17,6 +17,8 @@ export interface AccountRow {
   follower?: boolean // follows me
   following?: boolean // I follow them
   me?: boolean
+  seenIn?: Partial<Record<ListName, number>> // start time of the list crawl that last saw them
+  lostAt?: number // epoch ms when they were noticed to have unfollowed me
 }
 
 export interface Post {
@@ -51,6 +53,7 @@ export interface MetaRow {
 
 export interface ListMeta {
   nextUrl?: string // resume point of the list crawl
+  startedAt?: number // start of the crawl this list is being loaded by; absent in data from older versions
   complete: boolean
   updatedAt: number
 }

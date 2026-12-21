@@ -46,7 +46,7 @@ function EtaLine({ requests, rate }: { requests: number; rate: RateInfo }) {
       Estimated time left: <strong>~{formatDuration(eta.ms)}</strong>, done around <strong>{wall}</strong> (about{' '}
       {requests.toLocaleString()} requests
       {eta.pauses > 0 && `, incl. ${eta.pauses} rate-limit pause${eta.pauses > 1 ? 's' : ''} of up to 5 min`};{' '}
-      {rate.remaining.toLocaleString()}/{rate.limit} requests left in the current window). Updated after every request.
+      {rate.remaining.toLocaleString()}/{rate.limit} requests left in the current window).
     </div>
   )
 }

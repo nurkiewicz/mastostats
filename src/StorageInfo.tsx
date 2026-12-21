@@ -40,7 +40,7 @@ export function StorageInfo({ refreshKey }: { refreshKey: number }) {
     <footer className="storage muted">
       Local cache: {bytes !== undefined ? `${formatBytes(bytes)}, ` : ''}
       {records.toLocaleString()} records ({counts.accounts.toLocaleString()} accounts, {counts.posts.toLocaleString()} post
-      sets, {counts.stats.toLocaleString()} summaries). Size is the browser's estimate for this site's storage.
+      sets, {counts.stats.toLocaleString()} summaries).
     </footer>
   )
 }

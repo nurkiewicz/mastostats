@@ -45,6 +45,7 @@ export function estimateRequests(f: AccountRow, st?: StatsRow): number {
 }
 
 const FLAG = { followers: 'follower', following: 'following', me: 'me' } as const
+const isListed = (a: AccountRow) => !!(a.follower || a.following || a.me)
 const inStage = (a: AccountRow, stage: Stage) => !!a[FLAG[stage]]
 
 /**
@@ -54,7 +55,7 @@ const inStage = (a: AccountRow, stage: Stage) => !!a[FLAG[stage]]
 export async function estimateAll(instance: string): Promise<number> {
   const accounts = await db.accounts.where('instance').equals(instance).toArray()
   const stats = await db.stats.bulkGet(accounts.map((a) => a.key))
-  let total = accounts.reduce((sum, a, i) => sum + estimateRequests(a, stats[i]), 0)
+  let total = accounts.reduce((sum, a, i) => sum + (isListed(a) ? estimateRequests(a, stats[i]) : 0), 0)
 
   const me = accounts.find((a) => a.me)
   if (!me) return total
@@ -89,10 +90,17 @@ const toRow = (instance: string, a: MastoAccount): Omit<AccountRow, 'follower' |
 })
 
 /** Inserts or updates accounts, keeping the flags that other lists already set on them. */
-async function upsert(instance: string, accounts: MastoAccount[], stage: Stage) {
+async function upsert(instance: string, accounts: MastoAccount[], stage: Stage, seen?: number) {
   const rows = accounts.map((a) => toRow(instance, a))
   const existing = await db.accounts.bulkGet(rows.map((r) => r.key))
-  await db.accounts.bulkPut(rows.map((r, i) => ({ ...existing[i], ...r, [FLAG[stage]]: true })))
+  await db.accounts.bulkPut(
+    rows.map((r, i) => {
+      const row: AccountRow = { ...existing[i], ...r, [FLAG[stage]]: true }
+      if (seen !== undefined && stage !== 'me') row.seenIn = { ...row.seenIn, [stage]: seen }
+      if (stage === 'followers') delete row.lostAt
+      return row
+    }),
+  )
 }
 
 export async function crawl(client: MastodonClient, instance: string, signal: AbortSignal, report: Report) {
@@ -124,41 +132,41 @@ async function crawlList(client: MastodonClient, instance: string, myId: string,
   const meta = (await db.meta.get(metaKey))?.value as ListMeta | undefined
 
   let url: string
-  let startedFromScratch = false
+  let startedAt: number | undefined
   if (meta && !meta.complete && meta.nextUrl) {
     url = meta.nextUrl // resume where the previous run stopped
+    startedAt = meta.startedAt
   } else if (meta?.complete && Date.now() - meta.updatedAt < LIST_STALE_MS) {
     return
   } else {
     url = `/api/v1/accounts/${myId}/${list}?limit=${LIST_PAGE_SIZE}`
-    startedFromScratch = true
+    startedAt = Date.now()
   }
 
-  const seen = new Set<string>()
   let loaded = 0
   for (;;) {
     report({ phase: 'list', stage: list, message: `Loading ${list}… ${loaded || ''}`, current: undefined })
     const { data, next } = await client.get<MastoAccount[]>(url)
-    await upsert(instance, data, list)
-    data.forEach((a) => seen.add(accountKey(instance, a.id)))
+    await upsert(instance, data, list, startedAt)
     loaded += data.length
     await db.meta.put({
       key: metaKey,
-      value: { nextUrl: next, complete: !next, updatedAt: Date.now() } satisfies ListMeta,
+      value: { nextUrl: next, complete: !next, updatedAt: Date.now(), startedAt } satisfies ListMeta,
     })
     if (!next) break
     url = next
     report({ remainingRequests: await estimateAll(instance) })
   }
 
-  if (startedFromScratch) {
-    // Drop accounts that left this list; forget them entirely if they are on no list at all.
+  // Everyone on this list that no page of this crawl (even one resumed after a reload) has seen has left it.
+  if (startedAt !== undefined) {
     const flag = FLAG[list]
     const all = await db.accounts.where('instance').equals(instance).toArray()
     for (const a of all) {
-      if (!a[flag] || seen.has(a.key)) continue
-      const updated = { ...a, [flag]: false }
-      if (!updated.follower && !updated.following && !updated.me) {
+      if (!a[flag] || a.seenIn?.[list] === startedAt) continue
+      const updated: AccountRow = { ...a, [flag]: false }
+      if (list === 'followers') updated.lostAt = Date.now()
+      if (!isListed(updated) && !updated.lostAt) {
         await db.accounts.delete(a.key)
         await db.posts.delete(a.key)
         await db.stats.delete(a.key)
