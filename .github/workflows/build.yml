@@ -52,6 +52,8 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "Update mastostats to ${GITHUB_SHA::7}"
+          git commit \
+            -m "Update mastostats to ${GITHUB_SHA::7}" \
+            -m "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}"
           git pull --rebase origin master
           git push origin HEAD:master
