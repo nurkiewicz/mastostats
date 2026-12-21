@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react'
 // connect-src/img-src must allow any https host because users can log in to any Mastodon server.
 const csp = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src 'self' https://www.googletagmanager.com",
   "style-src 'self'",
   "img-src https: data:",
   "connect-src https:",
