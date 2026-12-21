@@ -15,6 +15,10 @@ const MAX_POSTS = 1000 // per account
 const PAGE_SIZE = 40
 const POSTS_STALE_MS = 24 * 3600_000
 const LIST_STALE_MS = 1 * 3600_000
+
+// Lists cached by older versions have no startedAt, so removed followers can't be told apart: reload them once.
+const listFresh = (meta: ListMeta | undefined, force = false) =>
+  !force && !!meta?.complete && meta.startedAt !== undefined && Date.now() - meta.updatedAt < LIST_STALE_MS
 const UNKNOWN_ACCOUNT_REQUESTS = 4 // a typical account: ~100 posts = 3 pages + the empty last page
 const LIST_PAGE_SIZE = 80
 
@@ -64,7 +68,7 @@ export async function estimateAll(instance: string): Promise<number> {
     const expected = list === 'followers' ? me.followersCount : me.followingCount
     if (expected === undefined) continue
     const meta = (await db.meta.get(listMetaKey(instance, list)))?.value as ListMeta | undefined
-    if (meta?.complete && Date.now() - meta.updatedAt < LIST_STALE_MS) continue
+    if (listFresh(meta)) continue
 
     const known = accounts.filter((a) => a[FLAG[list]]).length
     const resuming = !!meta && !meta.complete && !!meta.nextUrl
@@ -103,7 +107,13 @@ async function upsert(instance: string, accounts: MastoAccount[], stage: Stage, 
   )
 }
 
-export async function crawl(client: MastodonClient, instance: string, signal: AbortSignal, report: Report) {
+export async function crawl(
+  client: MastodonClient,
+  instance: string,
+  signal: AbortSignal,
+  report: Report,
+  force = false,
+) {
   try {
     // Show an estimate from the cache right away, even if the first request is rate limited.
     report({ remainingRequests: await estimateAll(instance) })
@@ -113,9 +123,9 @@ export async function crawl(client: MastodonClient, instance: string, signal: Ab
     await upsert(instance, [me], 'me')
     report({ remainingRequests: await estimateAll(instance) }) // now knows how many followers/following to expect
 
-    await crawlList(client, instance, me.id, 'followers', report)
+    await crawlList(client, instance, me.id, 'followers', report, force)
     await crawlPosts(client, instance, signal, report, 'followers')
-    await crawlList(client, instance, me.id, 'following', report)
+    await crawlList(client, instance, me.id, 'following', report, force)
     await crawlPosts(client, instance, signal, report, 'following')
     await crawlPosts(client, instance, signal, report, 'me')
 
@@ -127,7 +137,14 @@ export async function crawl(client: MastodonClient, instance: string, signal: Ab
   }
 }
 
-async function crawlList(client: MastodonClient, instance: string, myId: string, list: ListName, report: Report) {
+async function crawlList(
+  client: MastodonClient,
+  instance: string,
+  myId: string,
+  list: ListName,
+  report: Report,
+  force: boolean,
+) {
   const metaKey = listMetaKey(instance, list)
   const meta = (await db.meta.get(metaKey))?.value as ListMeta | undefined
 
@@ -136,7 +153,7 @@ async function crawlList(client: MastodonClient, instance: string, myId: string,
   if (meta && !meta.complete && meta.nextUrl) {
     url = meta.nextUrl // resume where the previous run stopped
     startedAt = meta.startedAt
-  } else if (meta?.complete && Date.now() - meta.updatedAt < LIST_STALE_MS) {
+  } else if (listFresh(meta, force)) {
     return
   } else {
     url = `/api/v1/accounts/${myId}/${list}?limit=${LIST_PAGE_SIZE}`

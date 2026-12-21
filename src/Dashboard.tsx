@@ -83,7 +83,7 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
       }
     }
 
-    crawl(client, session.host, ac.signal, report).catch((e) => {
+    crawl(client, session.host, ac.signal, report, runId > 0).catch((e) => {
       if (e instanceof AuthExpiredError) {
         discardSession()
         onLoggedOut()
