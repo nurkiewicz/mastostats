@@ -28,5 +28,6 @@ const cspPlugin = (): Plugin => ({
 
 export default defineConfig({
   base: './',
+  build: { assetsDir: '' },
   plugins: [react(), cspPlugin()],
 })
