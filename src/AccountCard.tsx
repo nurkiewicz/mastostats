@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { classify } from './activity'
 import type { AccountRow, StatsRow } from './db'
-import { binSize, dayBounds, dayCountsArray, dayLabel, HOURS, hourLabel, type View, type Zone } from './hours'
+import { binStarts, binUnit, dayBounds, dayCountsArray, dayLabel, HOURS, hourLabel, type View, type Zone } from './hours'
 
 const W = 240
 const H = 56
@@ -29,11 +29,12 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
 
   const days = zone === 'utc' ? stats?.daysUtc : stats?.daysLocal
   const bounds = view === 'day' ? dayBounds([days]) : undefined
-  const size = bounds ? binSize(bounds[1] - bounds[0] + 1, MAX_BARS) : 1
+  const unit = bounds ? binUnit(bounds[1] - bounds[0] + 1, MAX_BARS) : 'day'
+  const starts = bounds ? binStarts(bounds[0], bounds[1], unit) : []
   const counts =
     view === 'day'
       ? bounds
-        ? dayCountsArray(days, bounds[0], bounds[1], size)
+        ? dayCountsArray(days, starts, unit)
         : []
       : ((zone === 'utc' ? stats?.utc : stats?.local) ?? new Array<number>(24).fill(0))
   const n = Math.max(counts.length, 1)
@@ -82,17 +83,17 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
               height={bh}
               fill={active ? '#e4572e' : '#6364ff'}
             >
-              <title>{`${view === 'day' && bounds ? dayLabel(bounds[0] + i * size) : hourLabel(HOURS[i])}: ${c} posts`}</title>
+              <title>{`${view === 'day' && bounds ? dayLabel(starts[i]) : hourLabel(HOURS[i])}: ${c} posts`}</title>
             </rect>
           )
         })}
         {view === 'day' && bounds ? (
           <>
             <text x={0} y={H + 11} className="axis">
-              {dayLabel(bounds[0])}
+              {dayLabel(starts[0])}
             </text>
             <text x={W} y={H + 11} className="axis" textAnchor="end">
-              {dayLabel(bounds[1])}
+              {dayLabel(starts[starts.length - 1])}
             </text>
           </>
         ) : (

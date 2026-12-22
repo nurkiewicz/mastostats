@@ -33,24 +33,53 @@ export function dayBounds(maps: (DayCounts | undefined)[]): [number, number] | u
   return lo <= hi ? [lo, hi] : undefined
 }
 
-const BIN_SIZES = [1, 7, 30, 91, 365] // days: day, week, ~month, ~quarter, ~year
+export type Unit = 'day' | 'week' | 'month' | 'quarter' | 'year'
 
-/** Smallest bucket size (in days) that keeps a range of `len` days within `maxBars` bars. */
-export function binSize(len: number, maxBars: number): number {
-  return BIN_SIZES.find((s) => Math.ceil(len / s) <= maxBars) ?? BIN_SIZES[BIN_SIZES.length - 1]
+const UNITS: [Unit, number][] = [['day', 1], ['week', 7], ['month', 30], ['quarter', 91], ['year', 365]]
+
+/** Smallest calendar unit that keeps a range of `len` days within roughly `maxBars` bars. */
+export function binUnit(len: number, maxBars: number): Unit {
+  return (UNITS.find(([, days]) => Math.ceil(len / days) + 1 <= maxBars) ?? UNITS[UNITS.length - 1])[0]
 }
 
-/** Counts per bucket of `size` days, starting at day `from` and covering days up to `to`. */
-export function dayCountsArray(m: DayCounts | undefined, from: number, to: number, size = 1): number[] {
-  const out = new Array<number>(Math.floor((to - from) / size) + 1).fill(0)
+/** First day of the bucket containing `day`: Monday for weeks, the 1st for months/quarters/years. */
+export function binStart(day: number, unit: Unit): number {
+  if (unit === 'day') return day
+  if (unit === 'week') return day - ((day + 3) % 7) // 1970-01-01 was a Thursday
+  const d = new Date(day * DAY_MS)
+  const y = d.getUTCFullYear()
+  const m = d.getUTCMonth()
+  const month = unit === 'month' ? m : unit === 'quarter' ? m - (m % 3) : 0
+  return Date.UTC(y, month, 1) / DAY_MS
+}
+
+function nextBinStart(start: number, unit: Unit): number {
+  if (unit === 'day') return start + 1
+  if (unit === 'week') return start + 7
+  const d = new Date(start * DAY_MS)
+  const step = unit === 'month' ? 1 : unit === 'quarter' ? 3 : 12
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + step, 1) / DAY_MS
+}
+
+/** Start days of every bucket covering days from..to. */
+export function binStarts(from: number, to: number, unit: Unit): number[] {
+  const out: number[] = []
+  for (let s = binStart(from, unit); s <= to; s = nextBinStart(s, unit)) out.push(s)
+  return out
+}
+
+/** Counts per bucket; `starts` comes from binStarts. */
+export function dayCountsArray(m: DayCounts | undefined, starts: number[], unit: Unit): number[] {
+  const out = new Array<number>(starts.length).fill(0)
+  const index = new Map(starts.map((s, i) => [s, i]))
   for (const k in m) {
-    const d = Number(k)
-    if (d >= from && d <= to) out[Math.floor((d - from) / size)] += m[k as unknown as number]
+    const i = index.get(binStart(Number(k), unit))
+    if (i !== undefined) out[i] += m[k as unknown as number]
   }
   return out
 }
 
-export const binName = (size: number) => (size === 1 ? 'day' : size === 7 ? 'week' : size === 30 ? 'month' : size === 91 ? 'quarter' : 'year')
+export const binName = (unit: Unit) => unit
 
 export const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
