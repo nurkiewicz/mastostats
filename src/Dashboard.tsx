@@ -55,8 +55,8 @@ function EtaLine({ requests, rate }: { requests: number; rate: RateInfo }) {
 
 export function Dashboard({ session, onLoggedOut }: { session: Session; onLoggedOut: () => void }) {
   const [tab, setTab] = useState<Tab>('followers')
-  const [zone, setZone] = useState<Zone>('utc')
-  const [view, setView] = useState<View>('hour')
+  const [zone, setZone] = useState<Zone>('local')
+  const [view, setView] = useState<View>('day')
   const [sort, setSort] = useState<Sort>('followers')
   const [hideInactive, setHideInactive] = useState(() => localStorage.getItem('mfa.hideInactive') === '1')
   const [wait, setWait] = useState<WaitInfo | null>(null)
