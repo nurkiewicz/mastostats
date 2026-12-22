@@ -24,8 +24,9 @@ function Login({ error }: { error?: string }) {
     >
       <h1>Follower activity</h1>
       <p className="muted">
-        Runs entirely in your browser. Read-only access; your token stays in this tab&apos;s session storage and is
-        only sent to your own server.
+        Everything is local to your browser: all processing and cached data stay on your device, and nothing is sent
+        to or stored on any third-party server. Read-only access; your token stays in this tab&apos;s session storage
+        and is only sent to your own Mastodon server.
       </p>
       <input
         value={host}
