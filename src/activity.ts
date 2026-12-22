@@ -15,3 +15,9 @@ export function classify(a: AccountRow, stats: StatsRow | undefined, now = Date.
   if (stats?.complete && !stats.error) return 'empty'
   return 'pending'
 }
+
+/** Posts per day over the fetched period: from the oldest fetched post until now (at least one day). */
+export function postsPerDay(stats: StatsRow | undefined, now = Date.now()): number {
+  if (!stats?.count || !stats.oldest) return 0
+  return stats.count / Math.max(1, (now - stats.oldest) / 86_400_000)
+}

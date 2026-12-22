@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { AbortedError, MastodonClient, type RateInfo, type WaitInfo } from './api'
+import { postsPerDay } from './activity'
 import { AccountCard } from './AccountCard'
 import { discardSession, logout, type Session } from './auth'
 import { AuthExpiredError, crawl, type CrawlState, type Stage } from './crawler'
@@ -12,6 +13,7 @@ import { OverallChart } from './OverallChart'
 import { StorageInfo } from './StorageInfo'
 import { useThrottledLive } from './useThrottledLive'
 
+type Sort = 'followers' | 'activity'
 type Tab = 'followers' | 'following' | 'me'
 
 const STAGE_LABEL: Record<Stage, string> = { followers: 'followers', following: 'following', me: 'my posts' }
@@ -55,6 +57,7 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
   const [tab, setTab] = useState<Tab>('followers')
   const [zone, setZone] = useState<Zone>('utc')
   const [view, setView] = useState<View>('hour')
+  const [sort, setSort] = useState<Sort>('followers')
   const [hideInactive, setHideInactive] = useState(() => localStorage.getItem('mfa.hideInactive') === '1')
   const [wait, setWait] = useState<WaitInfo | null>(null)
   const [state, setState] = useState<CrawlState>({ phase: 'starting', processed: 0, total: 0 })
@@ -102,14 +105,19 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
   const statsByKey = useMemo(() => new Map((statsRows ?? []).map((s) => [s.key, s])), [statsRows])
   const accounts = useLiveQuery(() => db.accounts.where('instance').equals(session.host).toArray(), [session.host])
   const lists = useMemo(() => {
-    const byPopularity = (a: { followersCount: number }, b: { followersCount: number }) =>
-      b.followersCount - a.followersCount
+    const now = Date.now()
+    const rate = (key: string) => postsPerDay(statsByKey.get(key), now)
+    const compare =
+      sort === 'activity'
+        ? (a: { key: string; followersCount: number }, b: { key: string; followersCount: number }) =>
+            rate(b.key) - rate(a.key) || b.followersCount - a.followersCount
+        : (a: { followersCount: number }, b: { followersCount: number }) => b.followersCount - a.followersCount
     const all = accounts ?? []
     return {
-      followers: all.filter((a) => a.follower).sort(byPopularity),
-      following: all.filter((a) => a.following).sort(byPopularity),
+      followers: all.filter((a) => a.follower).sort(compare),
+      following: all.filter((a) => a.following).sort(compare),
     }
-  }, [accounts])
+  }, [accounts, sort, statsByKey])
 
   const me = useMemo(() => (accounts ?? []).find((a) => a.me), [accounts])
   const tabLabel = (name: string, loaded: number, expected?: number) =>
@@ -137,6 +145,13 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
             <select value={view} onChange={(e) => setView(e.target.value as View)}>
               <option value="hour">hour of day</option>
               <option value="day">day (timeline)</option>
+            </select>
+          </label>
+          <label>
+            Sort by{' '}
+            <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+              <option value="followers">followers</option>
+              <option value="activity">activity (posts/day)</option>
             </select>
           </label>
           <label className="hide-inactive">
