@@ -38,9 +38,14 @@ export function StorageInfo({ refreshKey }: { refreshKey: number }) {
   if (!counts || records === undefined) return null
   return (
     <footer className="storage muted">
-      Local cache: {bytes !== undefined ? `${formatBytes(bytes)}, ` : ''}
-      {records.toLocaleString()} records ({counts.accounts.toLocaleString()} accounts, {counts.posts.toLocaleString()} post
-      sets, {counts.stats.toLocaleString()} summaries).
+      <details>
+        <summary aria-label="Local cache info" title="Local cache info">
+          ⓘ
+        </summary>
+        Local cache: {bytes !== undefined ? `${formatBytes(bytes)}, ` : ''}
+        {records.toLocaleString()} records ({counts.accounts.toLocaleString()} accounts, {counts.posts.toLocaleString()}{' '}
+        post sets, {counts.stats.toLocaleString()} summaries).
+      </details>
     </footer>
   )
 }

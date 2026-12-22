@@ -60,3 +60,5 @@ table.stats th:first-child { text-align: left; }
   text-indent: 0; padding: 2px 0; border: 1px solid rgba(255,255,255,0.7); border-width: 1px 0; text-shadow: 0 -1px rgba(0,0,0,0.5);
 }
 .disclaimer { text-align: center; margin: 0 16px 24px; }
+.storage summary { cursor: pointer; list-style: none; display: inline-block; font-size: 16px; }
+.storage summary::-webkit-details-marker { display: none; }
