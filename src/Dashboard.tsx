@@ -6,7 +6,7 @@ import { discardSession, logout, type Session } from './auth'
 import { AuthExpiredError, crawl, type CrawlState, type Stage } from './crawler'
 import { clearInstanceCache, db } from './db'
 import { estimateEta, formatDuration } from './eta'
-import type { Zone } from './hours'
+import type { View, Zone } from './hours'
 import { MeTab } from './MeTab'
 import { OverallChart } from './OverallChart'
 import { StorageInfo } from './StorageInfo'
@@ -54,6 +54,7 @@ function EtaLine({ requests, rate }: { requests: number; rate: RateInfo }) {
 export function Dashboard({ session, onLoggedOut }: { session: Session; onLoggedOut: () => void }) {
   const [tab, setTab] = useState<Tab>('followers')
   const [zone, setZone] = useState<Zone>('utc')
+  const [view, setView] = useState<View>('hour')
   const [hideInactive, setHideInactive] = useState(() => localStorage.getItem('mfa.hideInactive') === '1')
   const [wait, setWait] = useState<WaitInfo | null>(null)
   const [state, setState] = useState<CrawlState>({ phase: 'starting', processed: 0, total: 0 })
@@ -129,6 +130,13 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
             <select value={zone} onChange={(e) => setZone(e.target.value as Zone)}>
               <option value="utc">UTC</option>
               <option value="local">my local time</option>
+            </select>
+          </label>
+          <label>
+            Posts by{' '}
+            <select value={view} onChange={(e) => setView(e.target.value as View)}>
+              <option value="hour">hour of day</option>
+              <option value="day">day (timeline)</option>
             </select>
           </label>
           <label className="hide-inactive">
@@ -213,12 +221,13 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
       </nav>
 
       {tab === 'me' ? (
-        <MeTab instance={session.host} zone={zone} />
+        <MeTab instance={session.host} zone={zone} view={view} />
       ) : (
         <>
           <OverallChart
             instance={session.host}
             zone={zone}
+            view={view}
             group={tab === 'followers' ? 'follower' : 'following'}
             noun={tab === 'followers' ? 'followers' : 'accounts I follow'}
           />
@@ -229,6 +238,7 @@ export function Dashboard({ session, onLoggedOut }: { session: Session; onLogged
                 f={f}
                 stats={statsByKey.get(f.key)}
                 zone={zone}
+                view={view}
                 hideInactive={hideInactive}
                 active={state.phase === 'posts' && state.current === f.acct && !wait}
               />

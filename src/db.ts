@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import { computeStats } from './hours'
+import { computeStats, type DayCounts } from './hours'
 
 /** One Mastodon account. Shared by every list, so someone you follow who also follows you is stored once. */
 export interface AccountRow {
@@ -40,6 +40,9 @@ export interface StatsRow {
   latest: number // epoch ms of the newest known post, 0 if none
   utc: number[] // posts per hour of day, 24 buckets
   local: number[]
+  oldest?: number // epoch ms of the oldest known post, 0 if none
+  daysUtc?: DayCounts // absent in data cached by older versions until migrated
+  daysLocal?: DayCounts
   oldestId?: string // cursor for continuing the backfill after a reload
   complete: boolean
   refreshedAt: number
@@ -95,6 +98,17 @@ class AppDb extends Dexie {
             error: r.error,
           })),
         )
+      })
+    // v5: per-day counts and the oldest post, derived from the cached posts.
+    this.version(5)
+      .stores({})
+      .upgrade(async (tx) => {
+        const rows = await tx.table('posts').toArray()
+        const stats = tx.table('stats')
+        for (const r of rows) {
+          const { oldest, daysUtc, daysLocal } = computeStats(r.posts)
+          await stats.update(r.key, { oldest, daysUtc, daysLocal })
+        }
       })
   }
 }

@@ -1,6 +1,6 @@
 import { classify, type Activity } from './activity'
 import { db } from './db'
-import { HOURS, hourLabel, type Zone } from './hours'
+import { dayBounds, dayCountsArray, dayLabel, hourLabel, type View, type Zone } from './hours'
 import { AccountCard, homeProfileUrl, safeUrl } from './AccountCard'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useThrottledLive } from './useThrottledLive'
@@ -49,7 +49,7 @@ const W = 900
 const H = 220
 const M = { top: 12, right: 12, bottom: 28, left: 44 }
 
-export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
+export function MeTab({ instance, zone, view }: { instance: string; zone: Zone; view: View }) {
   const me = useLiveQuery(() => db.accounts.where('instance').equals(instance).filter((a) => !!a.me).first(), [instance])
   const stats1 = useLiveQuery(() => (me ? db.stats.get(me.key) : undefined), [me?.key])
   const stats = useThrottledLive(() => loadStats(instance), [instance])
@@ -69,11 +69,19 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
     [instance],
   )
 
-  const counts = (zone === 'utc' ? stats1?.utc : stats1?.local) ?? new Array<number>(24).fill(0)
+  const days = zone === 'utc' ? stats1?.daysUtc : stats1?.daysLocal
+  const bounds = view === 'day' ? dayBounds([days]) : undefined
+  const counts =
+    view === 'day'
+      ? bounds
+        ? dayCountsArray(days, bounds[0], bounds[1])
+        : []
+      : ((zone === 'utc' ? stats1?.utc : stats1?.local) ?? new Array<number>(24).fill(0))
+  const label = (i: number) => (bounds ? dayLabel(bounds[0] + i) : hourLabel(i))
   const max = Math.max(...counts, 1)
   const plotW = W - M.left - M.right
   const plotH = H - M.top - M.bottom
-  const slot = plotW / 24
+  const slot = plotW / (view === 'day' ? Math.max(counts.length, 1) : 24)
   const y = (v: number) => M.top + plotH - (v / max) * plotH
 
   return (
@@ -94,7 +102,7 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
       )}
 
       <section className="overall">
-        <h2>My posts per hour ({zone === 'utc' ? 'UTC' : 'your local time'})</h2>
+        <h2>My posts per {view === 'day' ? 'day' : 'hour'} ({zone === 'utc' ? 'UTC' : 'your local time'})</h2>
         <p className="muted">
           {(stats1?.count ?? 0).toLocaleString()} posts analysed{stats1 && !stats1.complete && ' (still loading)'}.
         </p>
@@ -107,24 +115,34 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
               </text>
             </g>
           ))}
-          {HOURS.map((h) => (
+          {counts.map((_, h) => (
             <g key={h}>
               <rect
                 x={M.left + h * slot + slot * 0.11}
                 y={y(counts[h])}
-                width={slot * 0.78}
+                width={Math.max(slot * 0.78, 0.3)}
                 height={y(0) - y(counts[h])}
                 fill="#6364ff"
               >
-                <title>{`${hourLabel(h)}: ${counts[h]} posts`}</title>
+                <title>{`${label(h)}: ${counts[h]} posts`}</title>
               </rect>
-              {h % 3 === 0 && (
+              {view === 'hour' && h % 3 === 0 && (
                 <text x={M.left + h * slot + slot / 2} y={H - 10} textAnchor="middle" className="axis">
                   {h}
                 </text>
               )}
             </g>
           ))}
+          {bounds && (
+            <>
+              <text x={M.left} y={H - 10} className="axis">
+                {dayLabel(bounds[0])}
+              </text>
+              <text x={W - M.right} y={H - 10} textAnchor="end" className="axis">
+                {dayLabel(bounds[1])}
+              </text>
+            </>
+          )}
         </svg>
       </section>
 
@@ -166,7 +184,7 @@ export function MeTab({ instance, zone }: { instance: string; zone: Zone }) {
           <p className="muted">Detected when the followers list is refreshed; most recent first (up to 50).</p>
           <div className="grid">
             {unfollowed.map(({ a, st }) => (
-              <AccountCard key={a.key} f={a} stats={st} zone={zone} hideInactive={false} active={false} />
+              <AccountCard key={a.key} f={a} stats={st} zone={zone} view={view} hideInactive={false} active={false} />
             ))}
           </div>
         </section>

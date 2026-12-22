@@ -1,11 +1,10 @@
 import { memo } from 'react'
 import { classify } from './activity'
 import type { AccountRow, StatsRow } from './db'
-import { HOURS, hourLabel, type Zone } from './hours'
+import { dayBounds, dayCountsArray, dayLabel, HOURS, hourLabel, type View, type Zone } from './hours'
 
 const W = 240
 const H = 56
-const slot = W / 24
 
 export const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
 
@@ -16,16 +15,26 @@ interface Props {
   f: AccountRow
   stats?: StatsRow
   zone: Zone
+  view: View
   active: boolean
   hideInactive: boolean
 }
 
-function AccountCardImpl({ f, stats, zone, active, hideInactive }: Props) {
+function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) {
   const activity = classify(f, stats)
   const inactive = activity === 'inactive' || activity === 'empty'
   if (inactive && hideInactive) return null
 
-  const counts = (zone === 'utc' ? stats?.utc : stats?.local) ?? new Array<number>(24).fill(0)
+  const days = zone === 'utc' ? stats?.daysUtc : stats?.daysLocal
+  const bounds = view === 'day' ? dayBounds([days]) : undefined
+  const counts =
+    view === 'day'
+      ? bounds
+        ? dayCountsArray(days, bounds[0], bounds[1])
+        : []
+      : ((zone === 'utc' ? stats?.utc : stats?.local) ?? new Array<number>(24).fill(0))
+  const n = Math.max(counts.length, 1)
+  const slot = W / (view === 'day' ? n : 24)
   const max = Math.max(...counts, 1)
   const total = stats?.count ?? 0
 
@@ -57,27 +66,40 @@ function AccountCardImpl({ f, stats, zone, active, hideInactive }: Props) {
           <span className="muted">followers</span>
         </div>
       </header>
-      <svg viewBox={`0 0 ${W} ${H + 14}`} className="chart-svg" role="img" aria-label={`Posts per hour for @${f.acct}`}>
-        {HOURS.map((h) => {
-          const bh = (counts[h] / max) * H
+      <svg viewBox={`0 0 ${W} ${H + 14}`} className="chart-svg" role="img" aria-label={`Posts per ${view} for @${f.acct}`}>
+        {counts.map((c, i) => {
+          const bh = (c / max) * H
+          const gap = view === 'day' ? Math.min(1, slot * 0.2) : 2
           return (
             <rect
-              key={h}
-              x={h * slot + 1}
+              key={i}
+              x={i * slot + gap / 2}
               y={H - bh}
-              width={slot - 2}
+              width={Math.max(slot - gap, 0.2)}
               height={bh}
               fill={active ? '#e4572e' : '#6364ff'}
             >
-              <title>{`${hourLabel(h)}: ${counts[h]} posts`}</title>
+              <title>{`${view === 'day' && bounds ? dayLabel(bounds[0] + i) : hourLabel(HOURS[i])}: ${c} posts`}</title>
             </rect>
           )
         })}
-        {[0, 6, 12, 18].map((h) => (
-          <text key={h} x={h * slot + slot / 2} y={H + 11} className="axis" textAnchor="middle">
-            {h}
-          </text>
-        ))}
+        {view === 'day' && bounds ? (
+          <>
+            <text x={0} y={H + 11} className="axis">
+              {dayLabel(bounds[0])}
+            </text>
+            <text x={W} y={H + 11} className="axis" textAnchor="end">
+              {dayLabel(bounds[1])}
+            </text>
+          </>
+        ) : (
+          view === 'hour' &&
+          [0, 6, 12, 18].map((h) => (
+            <text key={h} x={h * slot + slot / 2} y={H + 11} className="axis" textAnchor="middle">
+              {h}
+            </text>
+          ))
+        )}
       </svg>
       <footer className="muted">
         {total.toLocaleString()} posts · {status}
@@ -96,6 +118,7 @@ export const AccountCard = memo(
   AccountCardImpl,
   (a, b) =>
     a.zone === b.zone &&
+    a.view === b.view &&
     a.active === b.active &&
     a.hideInactive === b.hideInactive &&
     a.f.key === b.f.key &&
@@ -107,6 +130,7 @@ export const AccountCard = memo(
     a.f.follower === b.f.follower &&
     a.stats?.count === b.stats?.count &&
     a.stats?.latest === b.stats?.latest &&
+    a.stats?.oldest === b.stats?.oldest &&
     a.stats?.complete === b.stats?.complete &&
     a.stats?.error === b.stats?.error,
 )
