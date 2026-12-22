@@ -13,6 +13,7 @@ const formatBytes = (n: number) =>
 export function StorageInfo({ refreshKey }: { refreshKey: number }) {
   const [counts, setCounts] = useState<{ accounts: number; posts: number; stats: number; meta: number }>()
   const [bytes, setBytes] = useState<number>()
+  const [open, setOpen] = useState(false)
 
   useEffect(() => {
     let first = true
@@ -38,14 +39,18 @@ export function StorageInfo({ refreshKey }: { refreshKey: number }) {
   if (!counts || records === undefined) return null
   return (
     <footer className="storage muted">
-      <details>
-        <summary aria-label="Local cache info" title="Local cache info">
-          ⓘ
-        </summary>
-        Local cache: {bytes !== undefined ? `${formatBytes(bytes)}, ` : ''}
-        {records.toLocaleString()} records ({counts.accounts.toLocaleString()} accounts, {counts.posts.toLocaleString()}{' '}
-        post sets, {counts.stats.toLocaleString()} summaries).
-      </details>
+      No data leaves your browser and nothing is stored on any server: all fetched data is cached locally in your
+      browser only.{' '}
+      <button className="info" aria-label="Local cache info" aria-expanded={open} onClick={() => setOpen(!open)}>
+        ⓘ
+      </button>
+      {open && (
+        <div>
+          Local cache: {bytes !== undefined ? `${formatBytes(bytes)}, ` : ''}
+          {records.toLocaleString()} records ({counts.accounts.toLocaleString()} accounts,{' '}
+          {counts.posts.toLocaleString()} post sets, {counts.stats.toLocaleString()} summaries).
+        </div>
+      )}
     </footer>
   )
 }
