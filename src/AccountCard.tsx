@@ -1,10 +1,12 @@
 import { memo } from 'react'
 import { classify } from './activity'
 import type { AccountRow, StatsRow } from './db'
-import { dayBounds, dayCountsArray, dayLabel, HOURS, hourLabel, type View, type Zone } from './hours'
+import { binSize, dayBounds, dayCountsArray, dayLabel, HOURS, hourLabel, type View, type Zone } from './hours'
 
 const W = 240
 const H = 56
+
+const MAX_BARS = 60
 
 export const safeUrl = (u: string) => (u.startsWith('https://') ? u : undefined)
 
@@ -27,10 +29,11 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
 
   const days = zone === 'utc' ? stats?.daysUtc : stats?.daysLocal
   const bounds = view === 'day' ? dayBounds([days]) : undefined
+  const size = bounds ? binSize(bounds[1] - bounds[0] + 1, MAX_BARS) : 1
   const counts =
     view === 'day'
       ? bounds
-        ? dayCountsArray(days, bounds[0], bounds[1])
+        ? dayCountsArray(days, bounds[0], bounds[1], size)
         : []
       : ((zone === 'utc' ? stats?.utc : stats?.local) ?? new Array<number>(24).fill(0))
   const n = Math.max(counts.length, 1)
@@ -79,7 +82,7 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
               height={bh}
               fill={active ? '#e4572e' : '#6364ff'}
             >
-              <title>{`${view === 'day' && bounds ? dayLabel(bounds[0] + i) : hourLabel(HOURS[i])}: ${c} posts`}</title>
+              <title>{`${view === 'day' && bounds ? dayLabel(bounds[0] + i * size) : hourLabel(HOURS[i])}: ${c} posts`}</title>
             </rect>
           )
         })}

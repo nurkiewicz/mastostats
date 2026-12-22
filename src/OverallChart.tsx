@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { db } from './db'
-import { dayBounds, dayCountsArray, dayLabel, hourLabel, type DayCounts, type View, type Zone } from './hours'
+import { binName, binSize, dayBounds, dayCountsArray, dayLabel, hourLabel, type DayCounts, type View, type Zone } from './hours'
 import { useThrottledLive } from './useThrottledLive'
 
 const TOP_N = 8
@@ -21,9 +21,10 @@ interface Aggregate {
   totalPosts: number
   accountsWithData: number
   from: number // first day of the timeline (day view only)
+  size: number // days per bar (day view only)
 }
 
-const EMPTY: Aggregate = { segments: [], totals: [], totalPosts: 0, accountsWithData: 0, from: 0 }
+const EMPTY: Aggregate = { segments: [], totals: [], totalPosts: 0, accountsWithData: 0, from: 0, size: 1 }
 
 type Loaded = { name: string; utc: number[]; local: number[]; daysUtc?: DayCounts; daysLocal?: DayCounts; total: number }[]
 
@@ -41,18 +42,22 @@ async function loadGroup(instance: string, group: Group): Promise<Loaded> {
 function aggregate(rows: Loaded, zone: Zone, view: View): Aggregate {
   let from = 0
   let len = 24
+  let size = 1
+  let last = 0
   if (view === 'day') {
     const bounds = dayBounds(rows.map((r) => (zone === 'utc' ? r.daysUtc : r.daysLocal)))
     if (!bounds) return EMPTY
     from = bounds[0]
-    len = bounds[1] - bounds[0] + 1
+    last = bounds[1]
+    size = binSize(last - from + 1, 150)
+    len = Math.floor((last - from) / size) + 1
   }
   const per = rows
     .map((r) => ({
       name: r.name,
       counts:
         view === 'day'
-          ? dayCountsArray(zone === 'utc' ? r.daysUtc : r.daysLocal, from, from + len - 1)
+          ? dayCountsArray(zone === 'utc' ? r.daysUtc : r.daysLocal, from, last, size)
           : zone === 'utc'
             ? r.utc
             : r.local,
@@ -76,7 +81,7 @@ function aggregate(rows: Loaded, zone: Zone, view: View): Aggregate {
   if (per.length > TOP_N) {
     segments.push({ label: `Others (${per.length - TOP_N})`, color: OTHERS_COLOR, counts: others })
   }
-  return { segments, totals, totalPosts: totals.reduce((a, b) => a + b, 0), accountsWithData: per.length, from }
+  return { segments, totals, totalPosts: totals.reduce((a, b) => a + b, 0), accountsWithData: per.length, from, size }
 }
 
 const W = 900
@@ -110,7 +115,7 @@ export function OverallChart({
   const plotH = H - M.top - M.bottom
   const slot = plotW / (view === 'day' ? Math.max(agg.totals.length, 1) : 24)
   const barW = Math.max(slot * 0.78, 0.3)
-  const label = (h: number) => (view === 'day' ? dayLabel(agg.from + h) : hourLabel(h))
+  const label = (h: number) => (view === 'day' ? dayLabel(agg.from + h * agg.size) : hourLabel(h))
   const y = (v: number) => M.top + plotH - (v / max) * plotH
   const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f))
 
@@ -120,7 +125,7 @@ export function OverallChart({
   return (
     <section className="overall">
       <h2>
-        All {noun}: posts per {view === 'day' ? 'day' : 'hour'} ({zone === 'utc' ? 'UTC' : 'your local time'})
+        All {noun}: posts per {view === 'day' ? binName(agg.size) : 'hour'} ({zone === 'utc' ? 'UTC' : 'your local time'})
       </h2>
       <p className="muted">
         {agg.totalPosts.toLocaleString()} posts from {agg.accountsWithData.toLocaleString()} accounts so far. Stacked
@@ -172,7 +177,7 @@ export function OverallChart({
               {dayLabel(agg.from)}
             </text>
             <text x={W - M.right} y={H - 10} textAnchor="end" className="axis">
-              {dayLabel(agg.from + agg.totals.length - 1)}
+              {dayLabel(agg.from + (agg.totals.length - 1) * agg.size)}
             </text>
           </>
         )}

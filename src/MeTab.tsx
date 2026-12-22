@@ -1,6 +1,6 @@
 import { classify, type Activity } from './activity'
 import { db } from './db'
-import { dayBounds, dayCountsArray, dayLabel, hourLabel, type View, type Zone } from './hours'
+import { binName, binSize, dayBounds, dayCountsArray, dayLabel, hourLabel, type View, type Zone } from './hours'
 import { AccountCard, homeProfileUrl, safeUrl } from './AccountCard'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useThrottledLive } from './useThrottledLive'
@@ -71,13 +71,14 @@ export function MeTab({ instance, zone, view }: { instance: string; zone: Zone; 
 
   const days = zone === 'utc' ? stats1?.daysUtc : stats1?.daysLocal
   const bounds = view === 'day' ? dayBounds([days]) : undefined
+  const size = bounds ? binSize(bounds[1] - bounds[0] + 1, 120) : 1
   const counts =
     view === 'day'
       ? bounds
-        ? dayCountsArray(days, bounds[0], bounds[1])
+        ? dayCountsArray(days, bounds[0], bounds[1], size)
         : []
       : ((zone === 'utc' ? stats1?.utc : stats1?.local) ?? new Array<number>(24).fill(0))
-  const label = (i: number) => (bounds ? dayLabel(bounds[0] + i) : hourLabel(i))
+  const label = (i: number) => (bounds ? dayLabel(bounds[0] + i * size) : hourLabel(i))
   const max = Math.max(...counts, 1)
   const plotW = W - M.left - M.right
   const plotH = H - M.top - M.bottom
@@ -102,7 +103,7 @@ export function MeTab({ instance, zone, view }: { instance: string; zone: Zone; 
       )}
 
       <section className="overall">
-        <h2>My posts per {view === 'day' ? 'day' : 'hour'} ({zone === 'utc' ? 'UTC' : 'your local time'})</h2>
+        <h2>My posts per {view === 'day' ? binName(size) : 'hour'} ({zone === 'utc' ? 'UTC' : 'your local time'})</h2>
         <p className="muted">
           {(stats1?.count ?? 0).toLocaleString()} posts analysed{stats1 && !stats1.complete && ' (still loading)'}.
         </p>

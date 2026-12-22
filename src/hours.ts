@@ -33,9 +33,24 @@ export function dayBounds(maps: (DayCounts | undefined)[]): [number, number] | u
   return lo <= hi ? [lo, hi] : undefined
 }
 
-export function dayCountsArray(m: DayCounts | undefined, from: number, to: number): number[] {
-  return Array.from({ length: to - from + 1 }, (_, i) => m?.[from + i] ?? 0)
+const BIN_SIZES = [1, 7, 30, 91, 365] // days: day, week, ~month, ~quarter, ~year
+
+/** Smallest bucket size (in days) that keeps a range of `len` days within `maxBars` bars. */
+export function binSize(len: number, maxBars: number): number {
+  return BIN_SIZES.find((s) => Math.ceil(len / s) <= maxBars) ?? BIN_SIZES[BIN_SIZES.length - 1]
 }
+
+/** Counts per bucket of `size` days, starting at day `from` and covering days up to `to`. */
+export function dayCountsArray(m: DayCounts | undefined, from: number, to: number, size = 1): number[] {
+  const out = new Array<number>(Math.floor((to - from) / size) + 1).fill(0)
+  for (const k in m) {
+    const d = Number(k)
+    if (d >= from && d <= to) out[Math.floor((d - from) / size)] += m[k as unknown as number]
+  }
+  return out
+}
+
+export const binName = (size: number) => (size === 1 ? 'day' : size === 7 ? 'week' : size === 30 ? 'month' : size === 91 ? 'quarter' : 'year')
 
 export const HOURS = Array.from({ length: 24 }, (_, i) => i)
 
