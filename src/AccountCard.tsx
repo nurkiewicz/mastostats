@@ -45,7 +45,7 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
   let status = 'Queued'
   if (stats?.error) status = `Error: ${stats.error}`
   else if (active) status = 'Fetching…'
-  else if (stats?.complete) status = 'Done'
+  else if (stats?.complete) status = ''
   else if (stats) status = 'Partially fetched'
 
   return (
@@ -106,7 +106,7 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
         )}
       </svg>
       <footer className="muted">
-        {total.toLocaleString()} posts · {status}
+        {total.toLocaleString()} posts{status && ` · ${status}`}
         {f.lostAt && !f.follower && ` · unfollowed ${new Date(f.lostAt).toLocaleDateString()}`}
         {activity === 'empty'
           ? ' · never posted'
