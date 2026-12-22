@@ -21,3 +21,8 @@ export function postsPerDay(stats: StatsRow | undefined, now = Date.now()): numb
   if (!stats?.count || !stats.oldest) return 0
   return stats.count / Math.max(1, (now - stats.oldest) / 86_400_000)
 }
+
+/** "12 posts/day" for 10+, one decimal below that. */
+export function formatPostsPerDay(rate: number): string {
+  return `${rate >= 10 ? Math.round(rate) : rate.toFixed(1)} posts/day`
+}

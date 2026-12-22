@@ -1,4 +1,4 @@
-import { classify, type Activity } from './activity'
+import { classify, formatPostsPerDay, postsPerDay, type Activity } from './activity'
 import { db } from './db'
 import { binName, binStarts, binUnit, dayBounds, dayCountsArray, dayLabel, hourLabel, type View, type Zone } from './hours'
 import { AccountCard, homeProfileUrl, safeUrl } from './AccountCard'
@@ -98,6 +98,7 @@ export function MeTab({ instance, zone, view }: { instance: string; zone: Zone; 
             <div className="muted">@{me.acct}</div>
             <div className="muted">
               {me.followersCount.toLocaleString()} followers · {(me.statusesCount ?? 0).toLocaleString()} posts
+              {stats1?.count ? ` · ${formatPostsPerDay(postsPerDay(stats1))}` : ''}
             </div>
           </div>
         </section>

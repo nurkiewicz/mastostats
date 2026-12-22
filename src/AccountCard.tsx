@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { classify } from './activity'
+import { classify, formatPostsPerDay, postsPerDay } from './activity'
 import type { AccountRow, StatsRow } from './db'
 import { binStarts, binUnit, dayBounds, dayCountsArray, dayLabel, HOURS, hourLabel, type View, type Zone } from './hours'
 
@@ -106,7 +106,7 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
         )}
       </svg>
       <footer className="muted">
-        {total.toLocaleString()} posts{status && ` · ${status}`}
+        {total.toLocaleString()} posts{total > 0 && ` · ${formatPostsPerDay(postsPerDay(stats))}`}{status && ` · ${status}`}
         {f.lostAt && !f.follower && ` · unfollowed ${new Date(f.lostAt).toLocaleDateString()}`}
         {activity === 'empty'
           ? ' · never posted'
