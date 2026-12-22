@@ -56,5 +56,13 @@ export function App() {
   const onLoggedOut = useCallback(() => setSession(null), [])
 
   if (!ready) return null
-  return session ? <Dashboard session={session} onLoggedOut={onLoggedOut} /> : <Login error={error} />
+  return (
+    <>
+      {session ? <Dashboard session={session} onLoggedOut={onLoggedOut} /> : <Login error={error} />}
+      <p className="muted disclaimer">
+        No data leaves your browser and nothing is stored on any server: all fetched data is cached locally in your
+        browser only.
+      </p>
+    </>
+  )
 }
