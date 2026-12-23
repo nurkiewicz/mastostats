@@ -1,1 +1,1 @@
-Live demo: https://nurkiewicz.com/mastostats
+# Live demo: [nurkiewicz.com/mastostats](https://nurkiewicz.com/mastostats)
