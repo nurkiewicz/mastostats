@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { db } from './db'
+import { db, type AccountRow } from './db'
 import { binName, binStarts, binUnit, dayBounds, dayCountsArray, dayLabel, hourLabel, type DayCounts, type Unit, type View, type Zone } from './hours'
 import { useThrottledLive } from './useThrottledLive'
 
@@ -29,15 +29,41 @@ const EMPTY: Aggregate = { segments: [], totals: [], totalPosts: 0, accountsWith
 
 type Loaded = { name: string; utc: number[]; local: number[]; daysUtc?: DayCounts; daysLocal?: DayCounts; total: number }[]
 
+const normAcct = (acct: string, instance: string) => (acct.includes('@') ? acct : `${acct}@${instance}`).toLowerCase()
+
 async function loadGroup(instance: string, group: Group): Promise<Loaded> {
-  const [rows, accounts] = await Promise.all([
+  const [rows, all] = await Promise.all([
     db.stats.where('instance').equals(instance).toArray(),
-    db.accounts.where('instance').equals(instance).filter((a) => !!a[group]).toArray(),
+    db.accounts.where('instance').equals(instance).toArray(),
   ])
-  const names = new Map(accounts.map((a) => [a.key, a.acct]))
-  return rows
-    .filter((r) => r.count && names.has(r.key))
-    .map((r) => ({ name: names.get(r.key)!, utc: r.utc, local: r.local, daysUtc: r.daysUtc, daysLocal: r.daysLocal, total: r.count }))
+  const byKey = new Map(all.map((a) => [a.key, a]))
+  const stats = new Map(rows.map((r) => [r.key, r]))
+
+  // An account that migrated is known by its successors; the longest chain belongs to the current profile.
+  const headOf = new Map<string, AccountRow>()
+  for (const x of all) {
+    for (const p of x.prev ?? []) {
+      const k = normAcct(p.acct, p.instance)
+      const cur = headOf.get(k)
+      if (!cur || x.prev!.length > cur.prev!.length) headOf.set(k, x)
+    }
+  }
+
+  const out: Loaded = []
+  for (const r of rows) {
+    const a = byKey.get(r.key)
+    if (!a || !a[group] || !r.count) continue
+    const head = headOf.get(normAcct(a.acct, a.instance))
+    let name = a.acct
+    if (head && head.key !== a.key) {
+      name = head.acct
+      // The head's own stats already include this profile's posts once they were fetched: don't count them twice.
+      const p = head.prev!.find((x) => normAcct(x.acct, x.instance) === normAcct(a.acct, a.instance))
+      if (head[group] && p && stats.get(head.key)?.prev?.[p.key]?.complete) continue
+    }
+    out.push({ name, utc: r.utc, local: r.local, daysUtc: r.daysUtc, daysLocal: r.daysLocal, total: r.count })
+  }
+  return out
 }
 
 function aggregate(rows: Loaded, zone: Zone, view: View): Aggregate {
@@ -53,18 +79,22 @@ function aggregate(rows: Loaded, zone: Zone, view: View): Aggregate {
     starts = binStarts(from, bounds[1], unit)
     len = starts.length
   }
-  const per = rows
-    .map((r) => ({
-      name: r.name,
-      counts:
-        view === 'day'
-          ? dayCountsArray(zone === 'utc' ? r.daysUtc : r.daysLocal, starts, unit)
-          : zone === 'utc'
-            ? r.utc
-            : r.local,
-      total: r.total,
-    }))
-    .sort((a, b) => b.total - a.total)
+  const merged = new Map<string, { name: string; counts: number[]; total: number }>()
+  for (const r of rows) {
+    const counts =
+      view === 'day'
+        ? dayCountsArray(zone === 'utc' ? r.daysUtc : r.daysLocal, starts, unit)
+        : zone === 'utc'
+          ? r.utc
+          : r.local
+    const m = merged.get(r.name)
+    if (!m) merged.set(r.name, { name: r.name, counts: [...counts], total: r.total })
+    else {
+      counts.forEach((c, i) => (m.counts[i] += c))
+      m.total += r.total
+    }
+  }
+  const per = [...merged.values()].sort((a, b) => b.total - a.total)
 
   const totals = new Array<number>(len).fill(0)
   const segments: Segment[] = per.slice(0, TOP_N).map((p, i) => ({
