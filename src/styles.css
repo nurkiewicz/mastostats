@@ -30,7 +30,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .who { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .who a { font-weight: 600; color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who .name { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.who .mutual { cursor: help; font-size: 13px; flex: none; }
+.who .mutual { font-size: 13px; flex: none; }
+.who .moved { font-size: 13px; flex: none; }
 .who .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stat { display: flex; flex-direction: column; align-items: flex-end; }
 .card footer { margin-top: 4px; }

@@ -19,6 +19,15 @@ export interface AccountRow {
   me?: boolean
   seenIn?: Partial<Record<ListName, number>> // start time of the list crawl that last saw them
   lostAt?: number // epoch ms when they were noticed to have unfollowed me
+  prev?: PrevAccount[] // accounts they migrated from, nearest first (follows the whole chain of moves)
+  prevCheckedAt?: number
+}
+
+export interface PrevAccount {
+  key: string // `${instance}|${id}` of the old account
+  instance: string
+  id: string
+  acct: string
 }
 
 export interface Post {
@@ -44,6 +53,7 @@ export interface StatsRow {
   daysUtc?: DayCounts // absent in data cached by older versions until migrated
   daysLocal?: DayCounts
   oldestId?: string // cursor for continuing the backfill after a reload
+  prev?: Record<string, { oldestId?: string; complete: boolean }> // same, per old account (PrevAccount.key)
   complete: boolean
   refreshedAt: number
   error?: string

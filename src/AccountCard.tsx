@@ -64,7 +64,16 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
             <a href={homeProfileUrl(f.instance, f.acct)} target="_blank" rel="noopener noreferrer">
               {f.displayName}
             </a>
-            {f.follower && f.following && (
+            {!!f.prev?.length && (
+            <span
+              className="moved"
+              title={`Moved from:\n${f.prev.map((p) => `@${p.acct}`).join('\n')}`}
+              aria-label={`Moved from ${f.prev.map((p) => `@${p.acct}`).join(', ')}`}
+            >
+              🕘
+            </span>
+          )}
+          {f.follower && f.following && (
               <span className="mutual" title="Mutuals: you follow each other" aria-label="Mutuals">
                 🔄
               </span>
@@ -140,6 +149,8 @@ export const AccountCard = memo(
     a.f.lostAt === b.f.lostAt &&
     a.f.follower === b.f.follower &&
     a.f.following === b.f.following &&
+    a.f.prev?.length === b.f.prev?.length &&
+    a.f.prev?.[0]?.key === b.f.prev?.[0]?.key &&
     a.stats?.count === b.stats?.count &&
     a.stats?.latest === b.stats?.latest &&
     a.stats?.oldest === b.stats?.oldest &&

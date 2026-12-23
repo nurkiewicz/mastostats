@@ -31,6 +31,7 @@ export interface MastoAccount {
   following_count?: number
   statuses_count: number
   bot: boolean
+  moved?: { url: string; uri?: string } | null // set on an old account that migrated away
 }
 
 export interface MastoStatus {
@@ -66,6 +67,7 @@ export function sleep(ms: number, signal: AbortSignal): Promise<void> {
 export class MastodonClient {
   private origin: string
   private notBefore = 0
+  private others = new Map<string, MastodonClient>()
   rate: RateInfo = { limit: 300, remaining: 300, resetAt: 0, avgLatencyMs: 500 }
 
   constructor(
@@ -74,8 +76,19 @@ export class MastodonClient {
     private signal: AbortSignal,
     private onWait: (w: WaitInfo | null) => void,
     private onRequest: (r: RateInfo) => void = () => {},
+    private maxRetries = MAX_RETRIES,
   ) {
     this.origin = originOf(host)
+  }
+
+  /** Token-less client for the public API of another server (e.g. where an account lived before it migrated). */
+  anonymous(host: string): MastodonClient {
+    let c = this.others.get(host)
+    if (!c) {
+      c = new MastodonClient(host, '', this.signal, this.onWait, () => {}, 2)
+      this.others.set(host, c)
+    }
+    return c
   }
 
   private async wait(until: number, reason: string) {
@@ -103,14 +116,14 @@ export class MastodonClient {
       const started = performance.now()
       try {
         res = await fetch(url, {
-          headers: { Authorization: `Bearer ${this.token}` },
+          headers: this.token ? { Authorization: `Bearer ${this.token}` } : {},
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
           signal: this.signal,
         })
       } catch (e) {
         if (this.signal.aborted) throw new AbortedError()
-        if (attempt >= MAX_RETRIES) throw new Error(`Network error: ${(e as Error).message}`)
+        if (attempt >= this.maxRetries) throw new Error(`Network error: ${(e as Error).message}`)
         await this.wait(Date.now() + 2000 * 2 ** attempt, 'Network problem, retrying')
         continue
       }
@@ -126,7 +139,7 @@ export class MastodonClient {
         continue
       }
       if (res.status >= 500) {
-        if (attempt >= MAX_RETRIES) throw new ApiError(res.status, `Server error ${res.status}`)
+        if (attempt >= this.maxRetries) throw new ApiError(res.status, `Server error ${res.status}`)
         await this.wait(Date.now() + 2000 * 2 ** attempt, `Server error ${res.status}, retrying`)
         continue
       }

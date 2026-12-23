@@ -10,6 +10,7 @@ import {
   type StatsRow,
 } from './db'
 import { computeStats } from './hours'
+import { findPredecessors, predecessorsStale } from './migration'
 
 const MAX_POSTS = 1000 // per account
 const PAGE_SIZE = 40
@@ -213,8 +214,15 @@ async function crawlPosts(client: MastodonClient, instance: string, signal: Abor
   for (const [i, f] of accounts.entries()) {
     if (signal.aborted) throw new AbortedError()
     const existing = stats[i]
+    if (predecessorsStale(f.prevCheckedAt)) {
+      report({ phase: 'posts', stage, message: undefined, current: f.acct, processed, total, remainingRequests: suffix[i] })
+      f.prev = await findPredecessors(client, signal, f.url)
+      f.prevCheckedAt = Date.now()
+      await db.accounts.update(f.key, { prev: f.prev, prevCheckedAt: f.prevCheckedAt })
+    }
     const stale = !existing || Date.now() - existing.refreshedAt > POSTS_STALE_MS
-    if (existing?.complete && !stale) {
+    const prevPending = !!f.prev?.some((p) => !existing?.prev?.[p.key]?.complete)
+    if (existing?.complete && !stale && !prevPending) {
       processed++
       if (processed % 50 === 0) report({ processed, total })
       continue
@@ -255,6 +263,9 @@ async function crawlAccountPosts(
   const base = `/api/v1/accounts/${f.id}/statuses?limit=${PAGE_SIZE}&exclude_reblogs=true`
   const known = new Set(posts.map((p) => p.id))
 
+  // Posts of old accounts have ids prefixed with their account key, so they never count against this account's cap.
+  const ownCount = () => posts.reduce((n, p) => n + (p.id.includes('|') ? 0 : 1), 0)
+
   const merge = (page: MastoStatus[]) => {
     const fresh: Post[] = page.filter((s) => !known.has(s.id)).map((s) => ({ id: s.id, t: Date.parse(s.created_at) }))
     fresh.forEach((p) => known.add(p.id))
@@ -293,7 +304,40 @@ async function crawlAccountPosts(
       merge(data)
       st = { ...st, oldestId: data[data.length - 1].id }
     }
-    if (!data.length || posts.length >= MAX_POSTS) st = { ...st, complete: true }
+    if (!data.length || ownCount() >= MAX_POSTS) st = { ...st, complete: true }
     await save()
+  }
+
+  // 3. Posts from the accounts this one migrated from (they no longer change, so each is fetched once).
+  for (const p of f.prev ?? []) {
+    if (st.prev?.[p.key]?.complete) continue
+    const old = client.anonymous(p.instance)
+    const oldBase = `/api/v1/accounts/${p.id}/statuses?limit=${PAGE_SIZE}&exclude_reblogs=true`
+    let cur = st.prev?.[p.key] ?? { complete: false }
+    let fetched = posts.filter((x) => x.id.startsWith(`${p.key}|`)).length
+    while (!cur.complete) {
+      let data: MastoStatus[] = []
+      try {
+        data = (await old.get<MastoStatus[]>(oldBase + (cur.oldestId ? `&max_id=${cur.oldestId}` : ''))).data
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e
+        cur = { ...cur, complete: true } // gone, suspended or requires login: retrying won't help
+        st = { ...st, prev: { ...st.prev, [p.key]: cur } }
+        await save()
+        break
+      }
+      const fresh: Post[] = data
+        .filter((s) => !known.has(`${p.key}|${s.id}`))
+        .map((s) => ({ id: `${p.key}|${s.id}`, t: Date.parse(s.created_at) }))
+      fresh.forEach((x) => known.add(x.id))
+      posts = posts.concat(fresh)
+      fetched += fresh.length
+      cur = {
+        oldestId: data.length ? data[data.length - 1].id : cur.oldestId,
+        complete: !data.length || fetched >= MAX_POSTS,
+      }
+      st = { ...st, prev: { ...st.prev, [p.key]: cur } }
+      await save()
+    }
   }
 }
