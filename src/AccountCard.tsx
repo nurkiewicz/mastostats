@@ -60,9 +60,16 @@ function AccountCardImpl({ f, stats, zone, view, active, hideInactive }: Props) 
           referrerPolicy="no-referrer"
         />
         <div className="who">
-          <a href={homeProfileUrl(f.instance, f.acct)} target="_blank" rel="noopener noreferrer">
-            {f.displayName}
-          </a>
+          <div className="name">
+            <a href={homeProfileUrl(f.instance, f.acct)} target="_blank" rel="noopener noreferrer">
+              {f.displayName}
+            </a>
+            {f.follower && f.following && (
+              <span className="mutual" title="Mutuals: you follow each other" aria-label="Mutuals">
+                🔄
+              </span>
+            )}
+          </div>
           <span className="muted">@{f.acct}</span>
         </div>
         <div className="stat">
@@ -132,6 +139,7 @@ export const AccountCard = memo(
     a.f.statusesCount === b.f.statusesCount &&
     a.f.lostAt === b.f.lostAt &&
     a.f.follower === b.f.follower &&
+    a.f.following === b.f.following &&
     a.stats?.count === b.stats?.count &&
     a.stats?.latest === b.stats?.latest &&
     a.stats?.oldest === b.stats?.oldest &&
